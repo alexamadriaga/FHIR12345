@@ -47,8 +47,15 @@
     li p { white-space:pre-wrap }
     li button { margin:.5rem .5rem 0 0 }
     #charts:not(:empty) { margin-top:1rem }
-    figure svg { max-width:26rem; margin:auto }
-    #charts,.readings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.75rem }
+    #charts { display:grid; gap:1.3rem; grid-template-columns:minmax(0,1fr) }
+    #charts figcaption { display:flex; justify-content:space-between; align-items:baseline; gap:.4rem; flex-wrap:wrap }
+    #charts strong { font-size:1.45rem }
+    #charts p { font-size:.95rem }
+    #charts svg circle[tabindex] { cursor:pointer }
+    #charts svg circle:focus { outline:2px solid currentColor }
+    #charts figure { min-width:0 }
+    #charts [role=status] { text-align:center; font-size:.88rem }
+    .readings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.75rem }
     figure,.reading { margin:0; border:1px solid #cedde5; padding:.8rem; border-radius:.8rem; background:#f8fbfd }
     figure { break-inside:avoid }
     figcaption { font-weight:700; color:var(--ink) }
@@ -120,8 +127,8 @@
       </dl>
     </section>
     <section id="timeline">
-      <h2>Lab timeline</h2>
-      <p>Follow your readings from oldest to newest. Each dot represents a dated result. Hollow dots mark patient entries.</p>
+      <h2>Lab trends over time</h2>
+      <p>Follow your readings from oldest to newest. Each dot represents a dated result. Hollow dots mark patient entries. Dashed lines indicate multiple readings on one date.</p>
       <div class="tools">
         <label>Test<select id="test"><option value="">HDL and LDL</option><option>HDL</option><option>LDL</option></select></label>
         <button class="secondary" id="print">Print results</button>
@@ -158,7 +165,7 @@
       <p id="import-status" role="status"></p>
       <p id="lab-status" role="status">Loading lab history…</p>
       <div id="charts"></div>
-      <ol id="labs"></ol>
+      <details id="readings"><summary>View results by date</summary><ol id="labs"></ol></details>
     </section>
     <section id="meds">
       <h2>Medications</h2>
@@ -501,60 +508,112 @@
       (local.includes(prior) ? ", patient-entered" : "") + ").";
   }
 
-  // Plot exact dated quantities on a time axis, keeping different tests and units separate.
-  function drawCharts(series, local) {
+  // Draw each test and unit separately. Dates position the dots from oldest to newest.
+  function drawCharts(series, local, changes) {
     const charts = byId("charts");
+    chartSize.disconnect();
     charts.replaceChildren();
     for (const [name, points] of series) {
       const card = document.createElement("figure");
       card.style.setProperty("--ink", name.startsWith("HDL") ? "#006d66" : "#414da4");
-      card.append(element("figcaption", name));
+      const last = points.at(-1);
+      const caption = element("figcaption",name);
+      const summary = element("p","");
+      const unit = quantity(last.item).unit;
+      const dates = new Map();
+      for (const point of points) {
+        if (!dates.has(point.date)) dates.set(point.date,[]);
+        dates.get(point.date).push(point);
+      }
+      const trend = changes.get(last.item) || "";
+      const arrow = trend.startsWith("Increased") ? "↑ " : trend.startsWith("Decreased") ? "↓ " : trend.startsWith("Unchanged") ? "→ " : "";
+      summary.textContent = dates.get(last.date).length > 1 ? "Multiple readings on " + last.date :
+        dates.size === 1 ? "A second test date is needed to show a trend." : arrow + trend;
+      const latest = element("strong", dates.get(last.date).map(p=>p.value).join(" / ") + " " + unit);
+      caption.append(latest);
       const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
-      svg.setAttribute("viewBox","0 0 280 132");
-      svg.setAttribute("aria-hidden","true");
-      // Add chart shapes and tick labels. The dated cards below provide the same data in text.
-      function shape(tag, attrs, label) {
-        const node = document.createElementNS(svg.namespaceURI, tag);
-        for (const key in attrs) node.setAttribute(key, attrs[key]);
-        if (label !== undefined) node.textContent = label;
-        svg.append(node);
-        return node;
-      }
-      const first = points[0].date, last = points.at(-1).date;
-      const span = Date.parse(last) - Date.parse(first);
-      let peak = 1;
-      for (const point of points) peak = Math.max(peak, point.value);
-      const scale = Math.pow(10,Math.floor(Math.log10(peak))-1);
-      const max = Math.ceil(peak / scale / 2)*2*scale;
-      for (const fraction of [0,.5,1]) {
-        const y = 115 - fraction*96;
-        shape("path",{d:"M42 "+y+" H268",stroke:"#cedde5"});
-        shape("text",{x:36,y:y+4,"text-anchor":"end","font-size":12,fill:"#455e71"},Number((max*fraction).toPrecision(4)));
-      }
-      const path = [];
-      for (const point of points) {
-        point.x = span ? 46 + 216*(Date.parse(point.date)-Date.parse(first))/span : 154;
-        point.y = 115 - 96*point.value/max;
-        path.push(point.x + "," + point.y);
-      }
-      if (new Set(points.map(p=>p.date)).size === points.length) {
-        shape("polyline",{points:path.join(" "),fill:"none",stroke:"currentColor","stroke-width":2.5});
-      }
-      for (const point of points) {
-        const dot = shape("circle",{cx:point.x,cy:point.y,r:4.5,stroke:"currentColor","stroke-width":2,
-          fill:local.includes(point.item) ? "white" : "currentColor"});
-        const title = document.createElementNS(svg.namespaceURI,"title");
-        title.textContent = point.date + " · " + point.value + " " + name;
-        dot.append(title);
-      }
-      const axis = element("div","");
-      axis.className = "axis";
-      axis.append(element("span",first));
-      if (last !== first) axis.append(element("span",last));
-      card.append(svg,axis);
+      svg.setAttribute("role","img");
+      svg.setAttribute("aria-label",name + ". " + points.map(p=>p.date + " " + p.value + (local.includes(p.item) ? " patient-entered" : "")).join(", "));
+      const cursor = element("p","Tap a point for its date and value.");
+      cursor.setAttribute("role","status");
+      card.append(caption,summary,svg,cursor);
       charts.append(card);
+      // Redraw labels to fit the available width when a phone rotates or the window changes.
+      svg.plot = function plot() {
+        const width = Math.max(210,Math.round(svg.clientWidth));
+        svg.setAttribute("viewBox","0 0 "+width+" 224");
+        svg.replaceChildren();
+        // Add a line, dot or text label using the chart's coordinate system.
+        function shape(tag,attrs,text) {
+          const node = document.createElementNS(svg.namespaceURI,tag);
+          for (const key in attrs) node.setAttribute(key,attrs[key]);
+          if (text !== undefined) node.textContent = text;
+          svg.append(node);
+          return node;
+        }
+        const first = Date.parse(points[0].date), span = Date.parse(last.date)-first;
+        let low = Infinity, high = -Infinity;
+        for (const p of points) {
+          low = Math.min(low,p.value);
+          high = Math.max(high,p.value);
+        }
+        const pad = Math.max((high-low)*.24,Math.abs(high)*.05,.01);
+        const step = Math.pow(10,Math.floor(Math.log10(pad)));
+        const bottom = Math.max(0,Math.floor((low-pad)/step)*step);
+        const top = Math.ceil((high+pad)/step)*step;
+        const ink = "#455e71";
+        for (let i=0;i<=4;i++) {
+          const y = 180-i*38;
+          const tick = Number((bottom+(top-bottom)*i/4).toPrecision(4));
+          shape("path",{d:"M49 "+y+" H"+(width-21),stroke:"#cedde5"});
+          shape("text",{x:43,y:y+4,"text-anchor":"end","font-size":12,fill:ink},tick);
+        }
+        let previous;
+        for (const day of dates.values()) {
+          for (const p of day) {
+            p.x = span ? 55+(width-88)*(Date.parse(p.date)-first)/span : width/2;
+            p.y = 180-152*(p.value-bottom)/(top-bottom);
+          }
+          // Branch at repeated dates without implying a sequence within the same day.
+          if (previous && (previous.length===1 || day.length===1)) {
+            for (const a of previous) for (const b of day) {
+              shape("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:"currentColor","stroke-width":3,
+                "stroke-dasharray":previous.length+day.length>2 ? "5 4" : "none"});
+            }
+          }
+          previous = day;
+        }
+        let labelX = -Infinity;
+        const lastX = last.x;
+        for (const day of dates.values()) {
+          const p = day[0];
+          if (p.date!==last.date && (p.x-labelX<78 || lastX-p.x<78)) continue;
+          labelX = p.x;
+          shape("text",{x:p.x,y:207,"text-anchor":"middle","font-size":12,fill:ink},p.date);
+        }
+        let valueX = -Infinity;
+        for (const p of points) {
+          if (dates.get(p.date).length===1 && (p===last || (p.x-valueX>45 && lastX-p.x>45))) {
+            shape("text",{x:p.x,y:p.y-12,"text-anchor":"middle","font-size":14,"font-weight":700,fill:"currentColor"},p.value);
+            valueX=p.x;
+          }
+          const personal = local.includes(p.item);
+          const info = p.date+" · "+p.value+" "+unit+(personal ? " · Patient-entered" : "");
+          shape("circle",{cx:p.x,cy:p.y,r:5,stroke:"currentColor","stroke-width":2.5,fill:personal?"white":"currentColor"});
+          const hit = shape("circle",{cx:p.x,cy:p.y,r:12,fill:"transparent",tabindex:0,"aria-label":info});
+          // Show the selected reading for touch, mouse and keyboard users.
+          hit.onfocus = hit.onclick = hit.onmouseenter = function inspect() { cursor.textContent = info; };
+        }
+      };
+      svg.plot();
+      chartSize.observe(svg);
     }
   }
+
+  // Keep the time axis readable across display sizes.
+  const chartSize = new ResizeObserver(entries => {
+    for (const entry of entries) if (entry.target.isConnected) entry.target.plot();
+  });
 
   // Sort matching HDL and LDL observations by measurement or issue date and show the selected history.
   function timeline(labs, local, remove) {
@@ -611,11 +670,18 @@
         }
         visits.get(date).append(line);
       }
-      drawCharts(series,local);
+      drawCharts(series,local,changes);
+      byId("readings").hidden = !list.childElementCount;
+      byId("readings").open = !series.size;
+      if (!series.size && list.childElementCount) byId("charts").append(element("p","A graph needs dated numbers with units."));
       byId("lab-status").textContent = list.childElementCount ? "" : "No matching cholesterol results.";
     }
     byId("test").onchange = renderLabs;
-    byId("print").onclick = () => window.print();
+    // Include dated details when printing even if the graph is the only view open.
+    byId("print").onclick = function printLabs() {
+      byId("readings").open = true;
+      window.print();
+    };
     renderLabs();
   }
 
