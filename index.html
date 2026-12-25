@@ -114,6 +114,11 @@
             <label>Category<select id="category"><option>Note</option><option>Diagnosis</option><option>Allergy</option><option>Medication</option><option>Follow-up</option></select></label>
             <label>Entered by<select id="author"><option>Patient</option><option>Caregiver</option></select></label>
           </div>
+          <div id="med-fields" hidden>
+            <label>Medication name<input id="drug" maxlength="100" placeholder="Name only, without dose"></label>
+            <label>What changed?<input id="change" maxlength="180" placeholder="For example, increased from 5 mg to 10 mg"></label>
+            <p>For a repeat medication, update the details and describe the change. Use Edit to correct a typo.</p>
+          </div>
           <label for="details">Details</label>
           <textarea id="details" rows="3" required maxlength="1500" placeholder="Include symptoms, a reaction, medication dose or questions for your next visit."></textarea>
           <button>Save entry</button> <button class="secondary" type="reset">Cancel</button>
@@ -261,7 +266,6 @@
 
   // Sort matching HDL and LDL observations by measurement or issue date and show the selected history.
   function timeline(labs) {
-    labs.sort((a,b) => (Date.parse(dateOf(b)) || 0) - (Date.parse(dateOf(a)) || 0));
     // Refresh the visible and printable list when the test filter changes.
     function renderLabs() {
       const list = byId("labs");
@@ -290,6 +294,17 @@
     const now = new Date();
     day.defaultValue = new Date(now - now.getTimezoneOffset()*60000).toISOString().slice(0,10);
     for (const option of byId("category").options) filter.append(option.cloneNode(true));
+    // Compare medication names without differences in case or extra spaces.
+    function normalize(value) {
+      return value.trim().toLowerCase().replace(/\s+/g, " ");
+    }
+    // Show medication fields only for medication entries.
+    function medicationFields() {
+      const active = byId("category").value === "Medication";
+      byId("med-fields").hidden = !active;
+      byId("drug").required = active;
+    }
+    byId("category").onchange = medicationFields;
     let entries = [], editing = null;
     try { entries = JSON.parse(sessionStorage.getItem(key) || "[]"); }
     catch { byId("saved").textContent = "Tab storage unavailable. Entries will disappear on refresh."; }
@@ -309,6 +324,9 @@
         edit.onclick = function editNote() {
           editing = note;
           for (const field of ["day","category","author","details"]) byId(field).value = note[field];
+          byId("drug").value = note.drug || "";
+          byId("change").value = note.change || "";
+          medicationFields();
           byId("editor").open = true;
           byId("details").focus();
         };
@@ -320,7 +338,7 @@
           saveNotes("Entry deleted.");
         };
         line.append(element("strong", note.day + " · " + note.category + " · " + note.author),
-          element("p", note.details), edit, remove);
+          element("p", [note.drug, note.details, note.change && "Change: " + note.change].filter(Boolean).join("\n")), edit, remove);
         list.append(line);
       }
       if (!list.childElementCount) list.append(element("li", entries.length ? "No entries match these filters." : "No entries yet."));
@@ -342,6 +360,8 @@
     // Close the editor and discard any unsaved form changes.
     form.onreset = function closeEditor() {
       editing = null;
+      byId("med-fields").hidden = true;
+      byId("drug").required = false;
       byId("editor").open = false;
     };
     // Read date, category, author role and text from the form and show the saved entry.
@@ -350,6 +370,21 @@
       const details = byId("details").value.trim();
       if (!details) { byId("saved").textContent = "Enter some details first."; return; }
       const note = { day:day.value, category:byId("category").value, author:byId("author").value, details };
+      if (note.category === "Medication") {
+        note.drug = byId("drug").value.trim();
+        note.change = byId("change").value.trim();
+        const previous = entries.filter(other => other !== editing && other.drug &&
+          normalize(other.drug) === normalize(note.drug));
+        const prior = previous.find(other => other.day <= note.day) || previous.at(-1);
+        const duplicate = previous.some(other => other.day === note.day &&
+          normalize(other.details) === normalize(details));
+        if (!note.drug || duplicate || (prior && (!note.change ||
+            normalize(prior.details) === normalize(details)))) {
+          byId("saved").textContent = !note.drug ? "Enter a medication name." :
+            "Medication already listed. Update the details and describe what changed, or edit the existing entry.";
+          return;
+        }
+      }
       if (editing) Object.assign(editing, note);
       else entries.unshift(note);
       form.reset();
@@ -378,16 +413,30 @@
       const priorTime = Date.parse(dateOf(previous));
       if (!previous || Number.isNaN(priorTime) || time > priorTime) latest.set(code, item);
     }
-    timeline(labs);
+    // Keep the newest copy of each dated value. Retain distinct readings and different named orders.
+    const seen = new Map();
+    labs.sort((a,b) => (Date.parse(dateOf(b)) || 0) - (Date.parse(dateOf(a)) || 0));
+    const unique = [];
+    for (const lab of labs) {
+      const day = dateOf(lab).split("T")[0];
+      const key = JSON.stringify([day, loinc(lab), quantity(lab), orderedBy(lab)]);
+      if (day.length === 10 && seen.has(key)) {
+        if (latest.get(loinc(lab)) === lab) latest.set(loinc(lab), seen.get(key));
+        continue;
+      }
+      seen.set(key, lab);
+      unique.push(lab);
+    }
+    timeline(unique);
     byId("message").textContent = latest.size ? "" : "This sandbox patient has no matching observations.";
-    if (!latest.size) return { latest, labs };
+    if (!latest.size) return { latest, labs:unique };
     for (const key of ["height","hdl","ldl"]) {
       const item = latest.get(codes[key]);
       row(key, quantity(item), item);
     }
     row("pressure", ...bloodPressure(latest));
     byId("results").hidden = false;
-    return { latest, labs };
+    return { latest, labs:unique };
   }
 
   // Copy only the displayed patient details and measured quantities into a local FHIR collection.
