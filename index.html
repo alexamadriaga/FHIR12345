@@ -49,7 +49,13 @@
     #labs li { border-left:3px solid #00756e; padding-left:1rem }
     #labs strong { display:block; font-size:1.15rem }
     #record section { scroll-margin-top:1rem }
+    #importer { background:#f3f7fa; border-radius:.7rem; padding:0 .9rem; margin-top:1rem }
+    #importer[open] { padding-bottom:1rem }
+    #importer p, #importer button { margin:.5rem 0 }
+    #importer fieldset { min-width:0; margin:.7rem 0; border:1px solid #748a99; border-radius:.5rem }
+    #importer input[type=file] { white-space:normal }
     @media print {
+      #importer { display:none }
       body { background:white; border:0; font-size:11pt }
       main { margin:0 }
       .tools, #sharing, #journal, #sign-out, button { display:none }
@@ -95,11 +101,41 @@
     </section>
     <section id="timeline">
       <h2>Lab timeline</h2>
-      <p>Compare cholesterol results across visits, newest first. The ordering clinician appears when the record includes their name.</p>
+      <p>Compare cholesterol results across visits, newest first. Changes use the previous dated reading for the same test. The ordering clinician appears when the record includes their name.</p>
       <div class="tools">
         <label>Test<select id="test"><option value="">HDL and LDL</option><option>HDL</option><option>LDL</option></select></label>
         <button class="secondary" id="print">Print results</button>
       </div>
+      <details id="importer" hidden>
+        <summary>Add results from a lab PDF</summary>
+        <p>Use a sample report only. This browser reads up to 20 pages (10 MB). The PDF stays on this device.</p>
+        <p>Confirmed results appear in this tab and printed timelines until you sign out or close the tab. They won’t change your provider’s record, recent results or QR link.</p>
+        <label>Choose a PDF<input id="pdf" type="file" accept=".pdf,application/pdf"></label>
+        <p id="pdf-status" role="status"></p>
+        <form id="review">
+          <div id="drafts"></div>
+          <button class="secondary" type="button" id="manual">Enter a result manually</button>
+          <div id="confirm-box" hidden>
+            <label><input id="checked" type="checkbox" required disabled> I checked the patient, collection dates, values and units against the report.</label>
+            <button>Save to lab timeline</button>
+          </div>
+        </form>
+      </details>
+      <template id="draft">
+        <fieldset>
+          <legend>Review result</legend>
+          <p></p>
+          <div class="tools">
+            <label>Test<select name="test" required><option value="">Choose test</option><option>HDL</option><option>LDL</option></select></label>
+            <label>Collection date<input name="date" type="date" required></label>
+            <label>Value<input name="value" type="number" min="0" step="any" required></label>
+            <label>Unit<select name="unit" required><option value="">Choose unit</option><option>mg/dL</option><option>mmol/L</option></select></label>
+            <label>Ordered by (optional)<input name="doctor" maxlength="100"></label>
+          </div>
+          <button type="button" class="secondary">Skip result</button>
+        </fieldset>
+      </template>
+      <p id="import-status" role="status"></p>
       <p id="lab-status" role="status">Loading lab history…</p>
       <ol id="labs"></ol>
     </section>
@@ -264,8 +300,167 @@
     return missing;
   }
 
+  // Read selectable text a page at a time. Only suggest simple cholesterol rows with explicit units.
+  async function readReport(file) {
+    if (file.size > 10000000) throw new Error("size");
+    const pdf = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs");
+    pdf.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs";
+    const task = pdf.getDocument({ data:await file.arrayBuffer(), isEvalSupported:false, useWorkerFetch:false });
+    const found = [];
+    try {
+      const doc = await task.promise;
+      if (doc.numPages > 20) throw new Error("size");
+      for (let n = 1; n <= doc.numPages; n++) {
+        const page = await doc.getPage(n);
+        const text = await page.getTextContent();
+        let line = "", y;
+        for (const part of text.items) {
+          if (!part.str?.trim()) continue;
+          if (Math.abs(y - part.transform[5]) > 2) line += "\n";
+          y = part.transform[5];
+          line += part.str + (part.hasEOL ? "\n" : " ");
+        }
+        for (const raw of line.split("\n")) {
+          const row = raw.trim().replace(/\s+/g," ");
+          const match = /^(HDL|LDL)(?:[- ](?:C|cholesterol))?(?:[, ]+(?:calculated|calc|direct))?\s*:?\s+(\d+(?:\.\d+)?)\s*(?:[HL] )?(mg|mmol)\s*\/\s*(?:dl|l)\b/i.exec(row);
+          if (!match || !/\b(?:mg\s*\/\s*dl|mmol\s*\/\s*l)\b/i.test(match[0])) continue;
+          found.push({ test:match[1].toUpperCase(), value:match[2],
+            unit:match[3].toLowerCase()==="mg" ? "mg/dL" : "mmol/L", source:"Page " + n + " · " + row });
+          if (found.length > 100) throw new Error("size");
+        }
+      }
+      return found;
+    } finally { await task.destroy(); }
+  }
+
+  // Keep reviewed patient entries separate from server results and the shared FHIR snapshot.
+  function importsFor(client, labs) {
+    const key = JSON.stringify(["lab-import", client.state.serverUrl, client.patient.id]);
+    const drafts = byId("drafts"), file = byId("pdf"), status = byId("import-status");
+    let saved = [];
+    try { saved = JSON.parse(sessionStorage.getItem(key) || "[]"); }
+    catch { status.textContent = "Tab storage unavailable. Refreshing may clear your entries."; }
+    // Compare test, calendar date, number and unit to avoid re-importing the same reading.
+    function fingerprint(item) {
+      const q = quantity(item);
+      return JSON.stringify([loinc(item),dateOf(item).split("T")[0],q?.number,q?.unit.toLowerCase()]);
+    }
+    // Display the combined history and allow removal of self-reported readings only.
+    function refresh() {
+      const known = new Set(labs.map(fingerprint));
+      const local = saved.filter(item => !known.has(fingerprint(item)));
+      timeline([...labs,...local], local, remove);
+    }
+    // Store only reviewed fields for this patient and refresh the timeline.
+    function persist(message) {
+      try { sessionStorage.setItem(key, JSON.stringify(saved)); status.textContent = message; }
+      catch { status.textContent = "Storage unavailable. These changes may disappear on refresh."; }
+      refresh();
+    }
+    // Remove a selected local entry after confirmation.
+    function remove(item) {
+      if (!confirm("Remove this patient-entered result?")) return;
+      saved = saved.filter(other => other !== item);
+      persist("Result removed.");
+    }
+    // Require fresh confirmation after any edit.
+    function resetCheck() {
+      byId("checked").checked = false;
+      byId("checked").disabled = byId("confirm-box").hidden = !drafts.children.length;
+    }
+    // Show the extracted line beside editable fields. Leave unknown dates and clinician names blank.
+    function draft(row = {}) {
+      const box = byId("draft").content.firstElementChild.cloneNode(true);
+      box.querySelector("p").textContent = row.source || "Enter an exact reading from your report.";
+      for (const field of box.querySelectorAll("[name]")) field.value = row[field.name] || "";
+      box.querySelector("[name=date]").max = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+      box.querySelector("button").onclick = function skip() { box.remove(); resetCheck(); };
+      drafts.append(box);
+      resetCheck();
+    }
+    drafts.oninput = resetCheck;
+    byId("manual").onclick = () => draft();
+    // Read the chosen file locally and offer manual entry for scans or unsupported formats.
+    file.onchange = async function scan() {
+      const report = file.files[0];
+      if (!report) return;
+      file.value = "";
+      if (drafts.children.length && !confirm("Replace unsaved results with this report?")) return;
+      drafts.replaceChildren();
+      resetCheck();
+      status.textContent = "";
+      const info = byId("pdf-status");
+      info.textContent = "Reading report…";
+      file.disabled = byId("manual").disabled = true;
+      try {
+        const rows = await readReport(report);
+        for (const row of rows) draft(row);
+        info.textContent = rows.length ? "Check every suggestion against the original. Skip reference ranges and previous values." :
+          "No supported HDL or LDL rows found. For scans, enter readings manually.";
+      } catch {
+        info.textContent = "Couldn’t read this PDF. Try a smaller, unlocked text PDF or enter results manually.";
+      } finally { file.disabled = byId("manual").disabled = false; }
+    };
+    // Save only confirmed quantities and dates, skipping matches in either source.
+    byId("review").onsubmit = function save(event) {
+      event.preventDefault();
+      if (!byId("checked").checked) return;
+      const known = new Set([...labs,...saved].map(fingerprint));
+      let added = 0;
+      for (const box of drafts.children) {
+        const fields = {};
+        for (const input of box.querySelectorAll("[name]")) fields[input.name] = input.value;
+        const item = { code:measurementCode(codes[fields.test.toLowerCase()]), effectiveDateTime:fields.date,
+          valueQuantity:{ value:Number(fields.value), unit:fields.unit }, doctor:fields.doctor.trim() };
+        const id = fingerprint(item);
+        if (known.has(id)) continue;
+        known.add(id);
+        saved.push(item);
+        added++;
+      }
+      const skipped = drafts.children.length - added;
+      drafts.replaceChildren();
+      resetCheck();
+      byId("pdf-status").textContent = byId("test").value = "";
+      byId("importer").open = false;
+      persist("Results added: " + added + ". Duplicates skipped: " + skipped + ".");
+    };
+    byId("importer").hidden = false;
+    refresh();
+  }
+
+  // Compare exact quantities with the previous distinct test date and show the change in the recorded unit.
+  function labChange(item, previous, local) {
+    if (!previous?.length) return "No earlier dated result.";
+    if (previous.length !== 1) return "Multiple results on the previous date. Compare manually.";
+    const prior = previous[0], a = item.valueQuantity, b = prior.valueQuantity;
+    const unit = quantity(item)?.unit;
+    if (!unit || unit.toLowerCase() !== quantity(prior)?.unit.toLowerCase() ||
+        a.comparator || b.comparator) return "No direct comparison. Check values and units.";
+    const delta = Number((a.value - b.value).toPrecision(12));
+    const direction = delta === 0 ? "Unchanged" :
+      (delta > 0 ? "Increased by " : "Decreased by ") + Math.abs(delta) + " " + unit;
+    return direction + " since " + dateOf(prior).split("T")[0] + " (" + b.value + " " + unit +
+      (local.includes(prior) ? ", patient-entered" : "") + ").";
+  }
+
   // Sort matching HDL and LDL observations by measurement or issue date and show the selected history.
-  function timeline(labs) {
+  function timeline(labs, local, remove) {
+    labs.sort((a,b) => (Date.parse(dateOf(b)) || 0) - (Date.parse(dateOf(a)) || 0));
+    // Group readings by test and calendar day so same-day measurements never imply a trend.
+    const changes = new Map();
+    const days = new Map();
+    for (const item of [...labs].reverse()) {
+      const date = dateOf(item).split("T")[0], code = loinc(item);
+      if (date.length !== 10 || !quantity(item)) continue;
+      let group = days.get(code);
+      if (group?.date !== date) {
+        group = { date, earlier:group?.items, items:[] };
+        days.set(code, group);
+      }
+      group.items.push(item);
+      changes.set(item, labChange(item, group.earlier, local));
+    }
     // Refresh the visible and printable list when the test filter changes.
     function renderLabs() {
       const list = byId("labs");
@@ -275,9 +470,16 @@
         if (byId("test").value && label !== byId("test").value) continue;
         const value = quantity(item);
         const line = document.createElement("li");
+        const personal = local.includes(item);
         line.append(element("small", dateOf(item).split("T")[0] || "Date unavailable"),
           element("strong", label + " · " + (value ? value.number + " " + value.unit : missing)),
-          element("p", "Ordered by: " + orderedBy(item)));
+          element("p", "Ordered by: " + (personal ? item.doctor || missing : orderedBy(item))));
+        if (changes.has(item)) line.append(element("p", changes.get(item)));
+        if (personal) {
+          const button = element("button", "Remove result");
+          button.onclick = () => remove(item);
+          line.append(element("strong", "Patient-entered · Unverified"), button);
+        }
         list.append(line);
       }
       byId("lab-status").textContent = list.childElementCount ? "" : "No matching cholesterol results.";
@@ -427,7 +629,7 @@
       seen.set(key, lab);
       unique.push(lab);
     }
-    timeline(unique);
+
     byId("message").textContent = latest.size ? "" : "This sandbox patient has no matching observations.";
     if (!latest.size) return { latest, labs:unique };
     for (const key of ["height","hdl","ldl"]) {
@@ -584,12 +786,12 @@
     }
     try {
       const { latest, labs } = await results(client);
+      importsFor(client, labs);
       if (client.state.serverUrl.startsWith("https://launch.smarthealthit.org/")) {
         setupSharing(patient, latest, labs);
       }
     } catch {
-      byId("lab-status").textContent = "Lab history is unavailable.";
-      byId("print").disabled = true;
+      importsFor(client, []);
       byId("message").textContent = "We couldn’t load your recent results. Please sign in again or try later.";
     }
   }
