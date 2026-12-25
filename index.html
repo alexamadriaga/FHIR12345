@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My health record</title>
+  <title>FHIR Without Borders</title>
   <script defer src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
     body { margin:0; background:#f3f7fa; color:#153047; font:1.05rem/1.55 system-ui,sans-serif; border-top:5px solid #00756e }
@@ -162,12 +162,19 @@
       .tools, #sharing, #journal, #sign-out, button { display:none }
       section { padding:0; border:0 }
     }
+    h1 em { display:block; font:italic 1rem/1.4 Georgia,serif; letter-spacing:normal; color:#35665b }
+    header { padding-block:.6rem; box-sizing:border-box }
+    @media(max-width:26rem) {
+      h1 { gap:.45rem }
+      h1 em { font-size:.88rem }
+      #sign-out { margin-left:auto }
+    }
   </style>
 </head>
 <body>
 <main id="top">
   <header>
-    <h1><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21C-5 10 5 0 12 7C19 0 29 10 12 21ZM3 12h5l2-3 3 6 2-3h6"/></svg>My health record</h1>
+    <h1><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21C-5 10 5 0 12 7C19 0 29 10 12 21ZM3 12h5l2-3 3 6 2-3h6"/></svg><span>FHIR Without Borders<em>Your health. Your history. Anywhere.</em></span></h1>
     <a href="./" id="sign-out" hidden>Sign out</a>
   </header>
   <p role="status" id="status">Checking sign-in…</p>
