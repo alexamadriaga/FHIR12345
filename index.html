@@ -46,7 +46,27 @@
     li { padding:.85rem 0; border-top:1px solid #d3dfe6; break-inside:avoid }
     li p { white-space:pre-wrap }
     li button { margin:.5rem .5rem 0 0 }
-    #labs li { border-left:3px solid #00756e; padding-left:1rem }
+    #charts:not(:empty) { margin-top:1rem }
+    figure svg { max-width:26rem; margin:auto }
+    #charts,.readings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.75rem }
+    figure,.reading { margin:0; border:1px solid #cedde5; padding:.8rem; border-radius:.8rem; background:#f8fbfd }
+    figure { break-inside:avoid }
+    figcaption { font-weight:700; color:var(--ink) }
+    figure svg { display:block; width:100%; color:var(--ink) }
+    .axis { display:flex; justify-content:space-between; flex-wrap:wrap; font-size:.85rem; color:#455e71 }
+    #labs { margin:1.4rem 0 0 .45rem }
+    #labs li { position:relative; border:0; border-left:2px solid #95bdbb; padding:0 0 1.25rem 1.25rem }
+    #labs li:last-child { border-color:transparent; padding-bottom:0 }
+    #labs li::before { content:""; position:absolute; left:-.55rem; top:.35rem; width:.75rem; height:.75rem; border-radius:50%; background:white; border:2px solid #00756e }
+    #labs h3 { margin:0 0 .5rem; font-size:1rem }
+    .reading strong:first-child { color:var(--ink) }
+    .reading p { font-size:.95rem; margin-top:.3rem }
+    #documents img,#preview { display:block; max-height:18rem; max-width:100%; margin:.8rem 0 }
+    #documents img[hidden],#preview[hidden] { display:none }
+    #documents a { display:inline-block; margin-right:1rem }
+    #documents input[type=file] { white-space:normal }
+    #med-list details { margin-top:.5rem }
+    #med-list summary { padding:.25rem 0 }
     #labs strong { display:block; font-size:1.15rem }
     #record section { scroll-margin-top:1rem }
     #importer { background:#f3f7fa; border-radius:.7rem; padding:0 .9rem; margin-top:1rem }
@@ -55,7 +75,7 @@
     #importer fieldset { min-width:0; margin:.7rem 0; border:1px solid #748a99; border-radius:.5rem }
     #importer input[type=file] { white-space:normal }
     @media print {
-      #importer { display:none }
+      #importer,#documents,#meds { display:none }
       body { background:white; border:0; font-size:11pt }
       main { margin:0 }
       .tools, #sharing, #journal, #sign-out, button { display:none }
@@ -87,7 +107,7 @@
     </section>
     <div class="tools">
       <a href="#recent">Recent results</a><a href="#timeline">Lab timeline</a>
-      <a href="#journal">Care notes</a><a id="share-jump" href="#sharing" hidden>Share</a>
+      <a href="#meds">Medications</a><a href="#documents">Medical records</a><a href="#journal">Care notes</a><a id="share-jump" href="#sharing" hidden>Share</a>
     </div>
     <section>
       <h2 id="recent">Recent results</h2>
@@ -101,7 +121,7 @@
     </section>
     <section id="timeline">
       <h2>Lab timeline</h2>
-      <p>Compare cholesterol results across visits, newest first. Changes use the previous dated reading for the same test. The ordering clinician appears when the record includes their name.</p>
+      <p>Follow your readings from oldest to newest. Each dot represents a dated result. Hollow dots mark patient entries.</p>
       <div class="tools">
         <label>Test<select id="test"><option value="">HDL and LDL</option><option>HDL</option><option>LDL</option></select></label>
         <button class="secondary" id="print">Print results</button>
@@ -137,7 +157,37 @@
       </template>
       <p id="import-status" role="status"></p>
       <p id="lab-status" role="status">Loading lab history…</p>
+      <div id="charts"></div>
       <ol id="labs"></ol>
+    </section>
+    <section id="meds">
+      <h2>Medications</h2>
+      <p>Self-reported in Care notes. The most recent entry for each medication appears first. These entries clear on sign-out or tab closure.</p>
+      <div class="tools"><button id="new-med">Add medication</button><a href="#journal" id="manage-med">Edit medication entries</a></div>
+      <ol id="med-list"></ol>
+    </section>
+    <section id="documents">
+      <h2>Medical records</h2>
+      <p>Use sample records only. Add a note, take a photo or choose a PDF or image. Records stay on this page until you refresh, leave or sign out. They are excluded from shared links.</p>
+      <details id="doc-editor">
+        <summary>Add a medical record</summary>
+        <form id="doc-form">
+          <div class="tools">
+            <label>Record title<input id="doc-title" maxlength="100" required></label>
+            <label>Record date<input id="doc-date" type="date" required></label>
+          </div>
+          <label>Notes<textarea id="doc-note" maxlength="2000" rows="3"></textarea></label>
+          <p>One attachment per entry, up to 10 MB. Camera availability depends on your device.</p>
+          <div class="tools">
+            <label>Scan with camera<input id="camera" type="file" accept="image/*" capture="environment"></label>
+            <label>Upload PDF or photo<input id="upload" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+          </div>
+          <img id="preview" hidden alt="Selected record">
+          <button>Add to this page</button> <button type="reset" class="secondary">Cancel</button>
+        </form>
+      </details>
+      <p role="status" id="doc-status"></p>
+      <ol id="files"></ol>
     </section>
     <section id="journal">
       <h2>Care notes</h2>
@@ -152,6 +202,13 @@
           </div>
           <div id="med-fields" hidden>
             <label>Medication name<input id="drug" maxlength="100" placeholder="Name only, without dose"></label>
+            <div class="tools">
+              <label>Dose per use<input id="dose" maxlength="80" placeholder="e.g. 5 mg"></label>
+              <label>Frequency<input id="frequency" maxlength="100" placeholder="e.g. Once daily"></label>
+              <label>Prescriber<input id="prescriber" maxlength="100"></label>
+              <label>Start date<input type="date" id="start-date"></label>
+              <label>End date<input type="date" id="end-date"></label>
+            </div>
             <label>What changed?<input id="change" maxlength="180" placeholder="For example, increased from 5 mg to 10 mg"></label>
             <p>For a repeat medication, update the details and describe the change. Use Edit to correct a typo.</p>
           </div>
@@ -444,13 +501,68 @@
       (local.includes(prior) ? ", patient-entered" : "") + ").";
   }
 
+  // Plot exact dated quantities on a time axis, keeping different tests and units separate.
+  function drawCharts(series, local) {
+    const charts = byId("charts");
+    charts.replaceChildren();
+    for (const [name, points] of series) {
+      const card = document.createElement("figure");
+      card.style.setProperty("--ink", name.startsWith("HDL") ? "#006d66" : "#414da4");
+      card.append(element("figcaption", name));
+      const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("viewBox","0 0 280 132");
+      svg.setAttribute("aria-hidden","true");
+      // Add chart shapes and tick labels. The dated cards below provide the same data in text.
+      function shape(tag, attrs, label) {
+        const node = document.createElementNS(svg.namespaceURI, tag);
+        for (const key in attrs) node.setAttribute(key, attrs[key]);
+        if (label !== undefined) node.textContent = label;
+        svg.append(node);
+        return node;
+      }
+      const first = points[0].date, last = points.at(-1).date;
+      const span = Date.parse(last) - Date.parse(first);
+      let peak = 1;
+      for (const point of points) peak = Math.max(peak, point.value);
+      const scale = Math.pow(10,Math.floor(Math.log10(peak))-1);
+      const max = Math.ceil(peak / scale / 2)*2*scale;
+      for (const fraction of [0,.5,1]) {
+        const y = 115 - fraction*96;
+        shape("path",{d:"M42 "+y+" H268",stroke:"#cedde5"});
+        shape("text",{x:36,y:y+4,"text-anchor":"end","font-size":12,fill:"#455e71"},Number((max*fraction).toPrecision(4)));
+      }
+      const path = [];
+      for (const point of points) {
+        point.x = span ? 46 + 216*(Date.parse(point.date)-Date.parse(first))/span : 154;
+        point.y = 115 - 96*point.value/max;
+        path.push(point.x + "," + point.y);
+      }
+      if (new Set(points.map(p=>p.date)).size === points.length) {
+        shape("polyline",{points:path.join(" "),fill:"none",stroke:"currentColor","stroke-width":2.5});
+      }
+      for (const point of points) {
+        const dot = shape("circle",{cx:point.x,cy:point.y,r:4.5,stroke:"currentColor","stroke-width":2,
+          fill:local.includes(point.item) ? "white" : "currentColor"});
+        const title = document.createElementNS(svg.namespaceURI,"title");
+        title.textContent = point.date + " · " + point.value + " " + name;
+        dot.append(title);
+      }
+      const axis = element("div","");
+      axis.className = "axis";
+      axis.append(element("span",first));
+      if (last !== first) axis.append(element("span",last));
+      card.append(svg,axis);
+      charts.append(card);
+    }
+  }
+
   // Sort matching HDL and LDL observations by measurement or issue date and show the selected history.
   function timeline(labs, local, remove) {
-    labs.sort((a,b) => (Date.parse(dateOf(b)) || 0) - (Date.parse(dateOf(a)) || 0));
+    labs.sort((a,b) => (dateOf(a).split("T")[0] || "z").localeCompare(dateOf(b).split("T")[0] || "z"));
     // Group readings by test and calendar day so same-day measurements never imply a trend.
     const changes = new Map();
     const days = new Map();
-    for (const item of [...labs].reverse()) {
+    for (const item of labs) {
       const date = dateOf(item).split("T")[0], code = loinc(item);
       if (date.length !== 10 || !quantity(item)) continue;
       let group = days.get(code);
@@ -465,13 +577,30 @@
     function renderLabs() {
       const list = byId("labs");
       list.replaceChildren();
+      const visits = new Map(), series = new Map();
       for (const item of labs) {
         const label = loinc(item) === codes.hdl ? "HDL" : "LDL";
         if (byId("test").value && label !== byId("test").value) continue;
         const value = quantity(item);
-        const line = document.createElement("li");
+        const date = dateOf(item).split("T")[0] || "Date unavailable";
+        if (!visits.has(date)) {
+          const visit = document.createElement("li");
+          const readings = element("div","");
+          readings.className = "readings";
+          visit.append(element("h3",date),readings);
+          visits.set(date,readings);
+          list.append(visit);
+        }
+        if (date.length === 10 && Number.isFinite(Date.parse(date)) && value?.unit && !item.valueQuantity.comparator) {
+          const name = label + " · " + value.unit;
+          if (!series.has(name)) series.set(name,[]);
+          series.get(name).push({ item,date,value:item.valueQuantity.value });
+        }
+        const line = document.createElement("article");
+        line.className = "reading";
+        line.style.setProperty("--ink",label==="HDL" ? "#006d66" : "#414da4");
         const personal = local.includes(item);
-        line.append(element("small", dateOf(item).split("T")[0] || "Date unavailable"),
+        line.append(
           element("strong", label + " · " + (value ? value.number + " " + value.unit : missing)),
           element("p", "Ordered by: " + (personal ? item.doctor || missing : orderedBy(item))));
         if (changes.has(item)) line.append(element("p", changes.get(item)));
@@ -480,13 +609,97 @@
           button.onclick = () => remove(item);
           line.append(element("strong", "Patient-entered · Unverified"), button);
         }
-        list.append(line);
+        visits.get(date).append(line);
       }
+      drawCharts(series,local);
       byId("lab-status").textContent = list.childElementCount ? "" : "No matching cholesterol results.";
     }
     byId("test").onchange = renderLabs;
     byId("print").onclick = () => window.print();
     renderLabs();
+  }
+
+  // Keep notes and selected files in page memory. No file is sent to a server.
+  function documents() {
+    const form = byId("doc-form"), preview = byId("preview"), status = byId("doc-status");
+    const records = [];
+    let file, url;
+    // Release a temporary preview when a different file is picked or the form closes.
+    function discard() {
+      if (url) URL.revokeObjectURL(url);
+      file = url = null;
+      preview.hidden = true;
+      preview.removeAttribute("src");
+    }
+    // Preview supported photos and identify PDF attachments by name.
+    function selectFile(event) {
+      discard();
+      const input = event.target;
+      byId(input.id === "camera" ? "upload" : "camera").value = "";
+      const selected = input.files[0];
+      if (!selected) return;
+      if (selected.size > 10000000 || !["application/pdf","image/jpeg","image/png","image/webp"].includes(selected.type)) {
+        input.value = "";
+        status.textContent = "Choose a PDF, JPEG, PNG or WebP up to 10 MB.";
+        return;
+      }
+      file = selected;
+      url = URL.createObjectURL(file);
+      status.textContent = file.name + " selected.";
+      if (file.type.startsWith("image/")) {
+        preview.src = url;
+        preview.hidden = false;
+      }
+    }
+    byId("camera").onchange = byId("upload").onchange = selectFile;
+    // Show each record date, notes and a local download for the original attachment.
+    function render() {
+      const list = byId("files");
+      list.replaceChildren();
+      records.sort((a,b)=>b.date.localeCompare(a.date));
+      for (const record of records) {
+        const row = document.createElement("li");
+        row.append(element("strong",record.date + " · " + record.title),element("p",record.note));
+        if (record.file) {
+          const download = element("a","Download " + record.file.name);
+          download.href = record.url;
+          download.download = record.file.name;
+          row.append(download);
+        }
+        const remove = element("button","Remove");
+        remove.className = "secondary";
+        // Remove the record and release its local file reference.
+        remove.onclick = function deleteRecord() {
+          if (!confirm("Remove this record from the page?")) return;
+          if (record.url) URL.revokeObjectURL(record.url);
+          records.splice(records.indexOf(record),1);
+          status.textContent = "Record removed.";
+          render();
+        };
+        row.append(remove);
+        list.append(row);
+      }
+    }
+    // Clear the draft without deleting previously added attachments.
+    form.onreset = function resetDocument() {
+      discard();
+      status.textContent = "";
+      byId("doc-editor").open = false;
+    };
+    // Add a titled attachment or typed note under its record date.
+    form.onsubmit = function addDocument(event) {
+      event.preventDefault();
+      const title = byId("doc-title").value.trim(), note = byId("doc-note").value.trim();
+      if (!title || (!note && !file)) {
+        status.textContent = "Enter a title and add notes or a file.";
+        return;
+      }
+      records.unshift({title,note,file,url,date:byId("doc-date").value});
+      url = null;
+      form.reset();
+      render();
+      status.textContent = "Added to this page. Download a copy before leaving.";
+    };
   }
 
   // Keep the patient's self-reported log separate by server and patient ID in this browser tab.
@@ -505,8 +718,53 @@
       const active = byId("category").value === "Medication";
       byId("med-fields").hidden = !active;
       byId("drug").required = active;
+      byId("details").required = !active;
     }
     byId("category").onchange = medicationFields;
+    const medKeys = ["dose","frequency","prescriber","start-date","end-date"];
+    // Describe a self-reported schedule and distinguish the log date from treatment dates.
+    function schedule(note) {
+      return "Dose: " + (note.dose || missing) + " · Frequency: " + (note.frequency || missing) +
+        "\nStart: " + (note["start-date"] || missing) + " · End: " + (note["end-date"] || missing) +
+        "\nPrescriber: " + (note.prescriber || missing);
+    }
+    // Show one latest entry per named medication with older reports available on demand.
+    function medications() {
+      const list = byId("med-list"), history = new Map();
+      list.replaceChildren();
+      for (const entry of entries) {
+        if (entry.category !== "Medication" || !entry.drug) continue;
+        const key = normalize(entry.drug);
+        const info = element("p","Logged " + entry.day + " by " + entry.author + "\n" + schedule(entry) +
+          (entry.change ? "\nChange: " + entry.change : "") + (entry.details ? "\n" + entry.details : ""));
+        if (history.has(key)) {
+          history.get(key).hidden = false;
+          history.get(key).append(info);
+        } else {
+          const line = document.createElement("li"), older = document.createElement("details");
+          older.hidden = true;
+          older.append(element("summary","Earlier entries"));
+          history.set(key,older);
+          line.append(element("strong",entry.drug),info,older);
+          list.append(line);
+        }
+      }
+      if (!history.size) list.append(element("li","No medications entered yet."));
+    }
+    // Open the care form with medication-specific fields visible.
+    byId("new-med").onclick = function addMedication() {
+      form.reset();
+      byId("category").value = "Medication";
+      medicationFields();
+      byId("editor").open = true;
+      byId("drug").focus();
+    };
+    // Filter the editable log to medication entries.
+    byId("manage-med").onclick = function manageMedication() {
+      filter.value = "Medication";
+      byId("on-date").value = "";
+      renderNotes();
+    };
     let entries = [], editing = null;
     try { entries = JSON.parse(sessionStorage.getItem(key) || "[]"); }
     catch { byId("saved").textContent = "Tab storage unavailable. Entries will disappear on refresh."; }
@@ -516,6 +774,7 @@
       const list = byId("entries");
       list.replaceChildren();
       entries.sort((a,b) => b.day.localeCompare(a.day));
+      medications();
       for (const note of entries) {
         if (filter.value && filter.value !== note.category) continue;
         if (byId("on-date").value && byId("on-date").value !== note.day) continue;
@@ -526,6 +785,7 @@
         edit.onclick = function editNote() {
           editing = note;
           for (const field of ["day","category","author","details"]) byId(field).value = note[field];
+          for (const field of medKeys) byId(field).value = note[field] || "";
           byId("drug").value = note.drug || "";
           byId("change").value = note.change || "";
           medicationFields();
@@ -540,7 +800,7 @@
           saveNotes("Entry deleted.");
         };
         line.append(element("strong", note.day + " · " + note.category + " · " + note.author),
-          element("p", [note.drug, note.details, note.change && "Change: " + note.change].filter(Boolean).join("\n")), edit, remove);
+          element("p", [note.drug, note.drug && schedule(note), note.details, note.change && "Change: " + note.change].filter(Boolean).join("\n")), edit, remove);
         list.append(line);
       }
       if (!list.childElementCount) list.append(element("li", entries.length ? "No entries match these filters." : "No entries yet."));
@@ -564,30 +824,36 @@
       editing = null;
       byId("med-fields").hidden = true;
       byId("drug").required = false;
+      byId("details").required = true;
       byId("editor").open = false;
     };
     // Read date, category, author role and text from the form and show the saved entry.
     form.onsubmit = function submitNote(event) {
       event.preventDefault();
       const details = byId("details").value.trim();
-      if (!details) { byId("saved").textContent = "Enter some details first."; return; }
+      if (!details && byId("category").value !== "Medication") { byId("saved").textContent = "Enter some details first."; return; }
       const note = { day:day.value, category:byId("category").value, author:byId("author").value, details };
       if (note.category === "Medication") {
+        for (const field of medKeys) note[field] = byId(field).value.trim();
+        if (note["end-date"] && note["start-date"] > note["end-date"]) {
+          byId("saved").textContent = "End date must be on or after the start date.";
+          return;
+        }
         note.drug = byId("drug").value.trim();
         note.change = byId("change").value.trim();
         const previous = entries.filter(other => other !== editing && other.drug &&
           normalize(other.drug) === normalize(note.drug));
         const prior = previous.find(other => other.day <= note.day) || previous.at(-1);
         const duplicate = previous.some(other => other.day === note.day &&
-          normalize(other.details) === normalize(details));
+          normalize(other.details + schedule(other)) === normalize(details + schedule(note)));
         if (!note.drug || duplicate || (prior && (!note.change ||
-            normalize(prior.details) === normalize(details)))) {
+            normalize(prior.details + schedule(prior)) === normalize(details + schedule(note))))) {
           byId("saved").textContent = !note.drug ? "Enter a medication name." :
             "Medication already listed. Update the details and describe what changed, or edit the existing entry.";
           return;
         }
       }
-      if (editing) Object.assign(editing, note);
+      if (editing) entries[entries.indexOf(editing)] = note;
       else entries.unshift(note);
       form.reset();
       clearFilters();
@@ -777,6 +1043,7 @@
       status.textContent = "";
       byId("record").hidden = false;
       journal(client);
+      documents();
     } catch {
       byId("signed-out").hidden = false;
       status.textContent = client ? "We couldn’t load your details. Please sign in again." :
