@@ -27,6 +27,14 @@
     small { display:block; font-weight:400 }
     #status:not(:empty) { margin-top:1rem }
     @media(max-width:40rem) { #identity { grid-template-columns:1fr 1fr } }
+    #sharing { border:2px solid #00756e }
+    #sharing p { margin:.75rem 0 }
+    button, textarea { font:inherit; box-sizing:border-box }
+    button { border:0; border-radius:.5rem; background:#00665f; color:white; padding:.7rem 1rem; cursor:pointer }
+    button:disabled { opacity:.65; cursor:wait }
+    textarea { width:100%; display:block; margin:.5rem 0; padding:.6rem; font-size:1rem }
+    #qr { max-width:20rem; margin:1rem auto; border:1px solid #496073; border-radius:.5rem; overflow:hidden }
+    #qr img { width:100%; display:block; image-rendering:pixelated }
   </style>
 </head>
 <body>
@@ -60,6 +68,21 @@
         <div><dt>HDL</dt><dd id="hdl"></dd></div>
         <div><dt>LDL</dt><dd id="ldl"></dd></div>
       </dl>
+    </section>
+    <section id="sharing" hidden>
+      <h2>Share with your provider</h2>
+      <p><strong>SMART Health Links make health information easier to share.</strong>
+        Use a link or QR code to share your personal details and recent results with a clinician in a new care setting.</p>
+      <p><strong>Sandbox patients only.</strong> Creating a link uploads an encrypted copy to the public Vaxx.link demo server.
+        Anyone with the link or QR code can read it through the third-party viewer, even after you sign out.</p>
+      <button type="button" id="create">Create SMART Health Link</button>
+      <p role="status" id="share-status"></p>
+      <div id="output" hidden>
+        <div id="qr"></div>
+        <label for="link">SMART Health Link</label>
+        <textarea readonly rows="3" id="link" spellcheck="false"></textarea>
+        <button type="button" id="copy">Copy link</button>
+      </div>
     </section>
   </div>
 </main>
@@ -172,25 +195,141 @@
       if (!previous || Number.isNaN(priorTime) || time > priorTime) latest.set(code, item);
     }
     byId("message").textContent = latest.size ? "" : "This sandbox patient has no matching observations.";
-    if (!latest.size) return;
+    if (!latest.size) return latest;
     for (const key of ["height","hdl","ldl"]) {
       const item = latest.get(codes[key]);
       row(key, quantity(item), item);
     }
     row("pressure", ...bloodPressure(latest));
     byId("results").hidden = false;
+    return latest;
+  }
+
+  // Copy only the displayed patient details and measured quantities into a local FHIR collection.
+  function snapshot(patient, latest) {
+    const fullUrl = "urn:uuid:" + crypto.randomUUID();
+    const person = { resourceType:"Patient", gender:patient.gender, birthDate:patient.birthDate };
+    if (patientName(patient) !== missing) person.name = [{ text:patientName(patient) }];
+    const entry = [{ fullUrl, resource:person }];
+    const [pressure] = bloodPressure(latest);
+    for (const [code, item] of latest) {
+      const bp = [codes.pressure, codes.systolic, codes.diastolic].includes(code);
+      if (bp && (!pressure || (code !== codes.pressure && latest.has(codes.pressure)))) continue;
+      if (!bp && !quantity(item)) continue;
+      const resource = {
+        resourceType:"Observation", status:item.status, subject:{ reference:fullUrl },
+        code:measurementCode(code), effectiveDateTime:item.effectiveDateTime, issued:item.issued
+      };
+      if (code === codes.pressure) {
+        resource.component = [];
+        for (const part of item.component) {
+          const partCode = loinc(part);
+          if ([codes.systolic, codes.diastolic].includes(partCode)) {
+            resource.component.push({ code:measurementCode(partCode), valueQuantity:cleanQuantity(part) });
+          }
+        }
+      } else resource.valueQuantity = cleanQuantity(item);
+      entry.push({ fullUrl:"urn:uuid:" + crypto.randomUUID(), resource });
+    }
+    return { resourceType:"Bundle", type:"collection", entry };
+  }
+
+  // Label each shared LOINC code so the clinician can identify the result.
+  function measurementCode(code) {
+    const labels = { "8302-2":"Height", "85354-9":"Blood pressure", "8480-6":"Systolic",
+      "8462-4":"Diastolic", "2085-9":"HDL", "13457-7":"LDL" };
+    return { coding:[{ system:"http://loinc.org", code }], text:labels[code] };
+  }
+
+  // Keep only the numeric reading, comparison sign and unit fields from valueQuantity.
+  function cleanQuantity(item) {
+    const { value, comparator, unit, system, code } = item.valueQuantity;
+    return { value, comparator, unit, system, code };
+  }
+
+  // Load the QR encoder on demand. It draws the link locally without sending it to a QR service.
+  async function loadEncoder() {
+    if (window.qrcode) return;
+    await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+  }
+
+  // Encrypt the snapshot locally and upload only ciphertext. Put the key in the viewer URL fragment.
+  async function createLink(bundle) {
+    const jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+    const token = await new jose.CompactEncrypt(bytes)
+      .setProtectedHeader({ alg:"dir", enc:"A256GCM", cty:"application/fhir+json" }).encrypt(key);
+    const api = "https://api.vaxx.link/api/shl";
+    const response = await fetch(api, { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" });
+    if (!response.ok) throw new Error("Link unavailable");
+    const { id, managementToken } = await response.json();
+    if (!id || !managementToken) throw new Error("Missing link details");
+    const url = api + "/" + encodeURIComponent(id);
+    const upload = await fetch(url + "/file", {
+      method:"POST", headers:{ "Content-Type":"application/fhir+json", Authorization:"Bearer " + managementToken },
+      body:token
+    });
+    if (!upload.ok) throw new Error("Upload failed");
+    const payload = { url, key:jose.base64url.encode(key), label:"Recent health record" };
+    return "https://viewer.tcpdev.org/shlink.html#shlink:/" + jose.base64url.encode(JSON.stringify(payload));
+  }
+
+  // Enable sharing after results load. Nothing leaves the page until the patient clicks Create.
+  function setupSharing(patient, latest) {
+    const button = byId("create"), status = byId("share-status"), link = byId("link");
+    byId("sharing").hidden = false;
+    if (!latest.size) status.textContent = "Only your personal details will be shared.";
+    // Show the same encrypted record link as selectable text and a bordered QR code.
+    button.onclick = async function generate() {
+      button.disabled = true;
+      status.textContent = "Encrypting your record and creating the link…";
+      try {
+        await loadEncoder();
+        link.value = await createLink(snapshot(patient, latest));
+        const qr = window.qrcode(0, "M");
+        qr.addData(link.value);
+        qr.make();
+        const image = new Image();
+        image.alt = "Scan to open the shared health record";
+        image.src = qr.createDataURL(8, 40);
+        byId("qr").replaceChildren(image);
+        button.hidden = true;
+        byId("output").hidden = false;
+        status.textContent = "Ask your provider to scan this code or copy the link below.";
+      } catch {
+        button.disabled = false;
+        status.textContent = "We couldn’t create your link. Please try again later.";
+      }
+    };
+    // Copy the viewer URL, or select the text for manual copying if clipboard access is unavailable.
+    byId("copy").onclick = async function copyLink() {
+      try {
+        await navigator.clipboard.writeText(link.value);
+        status.textContent = "Link copied.";
+      } catch {
+        link.select();
+        status.textContent = "Copy the selected link using your device’s copy command.";
+      }
+    };
   }
 
   // Resume SMART sign-in and read Patient first so identity stays visible if the results request fails.
   async function start() {
     const params = new URLSearchParams(location.search);
     const status = byId("status");
-    let client;
+    let client, patient;
     try {
       client = await FHIR.oauth2.ready();
       byId("sign-out").hidden = false;
       status.textContent = "Loading your details…";
-      const patient = await client.patient.read();
+      patient = await client.patient.read();
       byId("name").textContent = patientName(patient);
       byId("gender").textContent = patient.gender || missing;
       byId("birth").textContent = patient.birthDate || missing;
@@ -205,7 +344,10 @@
       return;
     }
     try {
-      await results(client);
+      const latest = await results(client);
+      if (client.state.serverUrl.startsWith("https://launch.smarthealthit.org/")) {
+        setupSharing(patient, latest);
+      }
     } catch {
       byId("message").textContent = "We couldn’t load your recent results. Please sign in again or try later.";
     }
