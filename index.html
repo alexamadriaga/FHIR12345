@@ -35,6 +35,26 @@
     textarea { width:100%; display:block; margin:.5rem 0; padding:.6rem; font-size:1rem }
     #qr { max-width:20rem; margin:1rem auto; border:1px solid #496073; border-radius:.5rem; overflow:hidden }
     #qr img { width:100%; display:block; image-rendering:pixelated }
+    .tools { display:flex; flex-wrap:wrap; gap:.65rem; align-items:end; margin:1rem 0 }
+    .tools a, .secondary { background:#e3f3f1; color:#075854; border-radius:.5rem; padding:.65rem .9rem; font-weight:600 }
+    input, select, textarea { font:inherit; padding:.55rem; border:1px solid #748a99; border-radius:.4rem; background:white; color:inherit; max-width:100%; box-sizing:border-box }
+    label { display:block; font-weight:600 }
+    label select, label input:not([type=checkbox]) { display:block; width:100%; margin-top:.25rem }
+    .tools label { flex:1 1 10rem; min-width:0 }
+    summary { cursor:pointer; color:#00665f; font-weight:650; padding:.8rem 0 }
+    ol { list-style:none; padding:0; margin:0 }
+    li { padding:.85rem 0; border-top:1px solid #d3dfe6; break-inside:avoid }
+    li p { white-space:pre-wrap }
+    li button { margin:.5rem .5rem 0 0 }
+    #labs li { border-left:3px solid #00756e; padding-left:1rem }
+    #labs strong { display:block; font-size:1.15rem }
+    #record section { scroll-margin-top:1rem }
+    @media print {
+      body { background:white; border:0; font-size:11pt }
+      main { margin:0 }
+      .tools, #sharing, #journal, #sign-out, button { display:none }
+      section { padding:0; border:0 }
+    }
   </style>
 </head>
 <body>
@@ -59,8 +79,12 @@
         <div><dt>Age</dt><dd id="age"></dd></div>
       </dl>
     </section>
+    <div class="tools">
+      <a href="#recent">Recent results</a><a href="#timeline">Lab timeline</a>
+      <a href="#journal">Care notes</a><a id="share-jump" href="#sharing" hidden>Share</a>
+    </div>
     <section>
-      <h2>Recent results</h2>
+      <h2 id="recent">Recent results</h2>
       <p role="status" id="message">Loading results…</p>
       <dl id="results" hidden>
         <div><dt>Height</dt><dd id="height"></dd></div>
@@ -69,12 +93,48 @@
         <div><dt>LDL</dt><dd id="ldl"></dd></div>
       </dl>
     </section>
+    <section id="timeline">
+      <h2>Lab timeline</h2>
+      <p>Compare cholesterol results across visits, newest first. The ordering clinician appears when the record includes their name.</p>
+      <div class="tools">
+        <label>Test<select id="test"><option value="">HDL and LDL</option><option>HDL</option><option>LDL</option></select></label>
+        <button class="secondary" id="print">Print results</button>
+      </div>
+      <p id="lab-status" role="status">Loading lab history…</p>
+      <ol id="labs"></ol>
+    </section>
+    <section id="journal">
+      <h2>Care notes</h2>
+      <p>Keep a dated log together with a caregiver. These self-reported entries stay in this tab until sign-out or tab closure. They are excluded from the medical record, printed results and shared links.</p>
+      <details id="editor">
+        <summary>Add or edit an entry</summary>
+        <form id="entry-form">
+          <div class="tools">
+            <label>Date<input id="day" type="date" required></label>
+            <label>Category<select id="category"><option>Note</option><option>Diagnosis</option><option>Allergy</option><option>Medication</option><option>Follow-up</option></select></label>
+            <label>Entered by<select id="author"><option>Patient</option><option>Caregiver</option></select></label>
+          </div>
+          <label for="details">Details</label>
+          <textarea id="details" rows="3" required maxlength="1500" placeholder="Include symptoms, a reaction, medication dose or questions for your next visit."></textarea>
+          <button>Save entry</button> <button class="secondary" type="reset">Cancel</button>
+        </form>
+      </details>
+      <div class="tools">
+        <label>Show category<select id="filter"><option value="">All entries</option></select></label>
+        <label>Filter by date<input type="date" id="on-date"></label>
+        <button class="secondary" id="clear">Clear filters</button>
+      </div>
+      <p role="status" id="saved"></p>
+      <ol id="entries"></ol>
+    </section>
     <section id="sharing" hidden>
       <h2>Share with your provider</h2>
       <p><strong>SMART Health Links make health information easier to share.</strong>
         Use a link or QR code to share your personal details and recent results with a clinician in a new care setting.</p>
       <p><strong>Sandbox patients only.</strong> Creating a link uploads an encrypted copy to the public Vaxx.link demo server.
         Anyone with the link or QR code can read it through the third-party viewer, even after you sign out.</p>
+      <label id="history-choice" hidden><input id="history" type="checkbox"> Include earlier HDL and LDL readings</label>
+      <p>Care notes are private to this tab.</p>
       <button type="button" id="create">Create SMART Health Link</button>
       <p role="status" id="share-status"></p>
       <div id="output" hidden>
@@ -176,43 +236,170 @@
     }
   }
 
+  // Build a text-only element so notes and lab values display exactly as entered.
+  function element(tag, text) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    return node;
+  }
+
+  // Read only the requester named on a linked, contained order. A performer may be a different person.
+  function orderedBy(item) {
+    for (const link of item.basedOn || []) {
+      if (!link.reference?.startsWith("#")) continue;
+      for (const order of item.contained || []) {
+        if (order.resourceType !== "ServiceRequest" || "#" + order.id !== link.reference) continue;
+        const who = order.requester;
+        if (who?.display) return who.display;
+        for (const person of item.contained || []) {
+          if (person.resourceType === "Practitioner" && "#" + person.id === who?.reference) return patientName(person);
+        }
+      }
+    }
+    return missing;
+  }
+
+  // Sort matching HDL and LDL observations by measurement or issue date and show the selected history.
+  function timeline(labs) {
+    labs.sort((a,b) => (Date.parse(dateOf(b)) || 0) - (Date.parse(dateOf(a)) || 0));
+    // Refresh the visible and printable list when the test filter changes.
+    function renderLabs() {
+      const list = byId("labs");
+      list.replaceChildren();
+      for (const item of labs) {
+        const label = loinc(item) === codes.hdl ? "HDL" : "LDL";
+        if (byId("test").value && label !== byId("test").value) continue;
+        const value = quantity(item);
+        const line = document.createElement("li");
+        line.append(element("small", dateOf(item).split("T")[0] || "Date unavailable"),
+          element("strong", label + " · " + (value ? value.number + " " + value.unit : missing)),
+          element("p", "Ordered by: " + orderedBy(item)));
+        list.append(line);
+      }
+      byId("lab-status").textContent = list.childElementCount ? "" : "No matching cholesterol results.";
+    }
+    byId("test").onchange = renderLabs;
+    byId("print").onclick = () => window.print();
+    renderLabs();
+  }
+
+  // Keep the patient's self-reported log separate by server and patient ID in this browser tab.
+  function journal(client) {
+    const key = JSON.stringify(["care", client.state.serverUrl, client.patient.id]);
+    const form = byId("entry-form"), filter = byId("filter"), day = byId("day");
+    const now = new Date();
+    day.defaultValue = new Date(now - now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+    for (const option of byId("category").options) filter.append(option.cloneNode(true));
+    let entries = [], editing = null;
+    try { entries = JSON.parse(sessionStorage.getItem(key) || "[]"); }
+    catch { byId("saved").textContent = "Tab storage unavailable. Entries will disappear on refresh."; }
+
+    // Show the newest matching dates first and offer changes only to the local log.
+    function renderNotes() {
+      const list = byId("entries");
+      list.replaceChildren();
+      entries.sort((a,b) => b.day.localeCompare(a.day));
+      for (const note of entries) {
+        if (filter.value && filter.value !== note.category) continue;
+        if (byId("on-date").value && byId("on-date").value !== note.day) continue;
+        const line = document.createElement("li");
+        const edit = element("button", "Edit"), remove = element("button", "Delete");
+        edit.className = remove.className = "secondary";
+        // Reopen this entry's fields for correction.
+        edit.onclick = function editNote() {
+          editing = note;
+          for (const field of ["day","category","author","details"]) byId(field).value = note[field];
+          byId("editor").open = true;
+          byId("details").focus();
+        };
+        // Confirm removal of this dated local entry.
+        remove.onclick = function deleteNote() {
+          if (!confirm("Delete this entry from " + note.day + "?")) return;
+          entries.splice(entries.indexOf(note),1);
+          if (editing === note) form.reset();
+          saveNotes("Entry deleted.");
+        };
+        line.append(element("strong", note.day + " · " + note.category + " · " + note.author),
+          element("p", note.details), edit, remove);
+        list.append(line);
+      }
+      if (!list.childElementCount) list.append(element("li", entries.length ? "No entries match these filters." : "No entries yet."));
+    }
+
+    // Save changes in session storage and tell the patient if storage is unavailable.
+    function saveNotes(message) {
+      try { sessionStorage.setItem(key, JSON.stringify(entries)); byId("saved").textContent = message; }
+      catch { byId("saved").textContent = "Changes are visible here but could not be saved for refresh."; }
+      renderNotes();
+    }
+    // Return to the full dated log.
+    function clearFilters() {
+      filter.value = byId("on-date").value = "";
+      renderNotes();
+    }
+    filter.onchange = byId("on-date").onchange = renderNotes;
+    byId("clear").onclick = clearFilters;
+    // Close the editor and discard any unsaved form changes.
+    form.onreset = function closeEditor() {
+      editing = null;
+      byId("editor").open = false;
+    };
+    // Read date, category, author role and text from the form and show the saved entry.
+    form.onsubmit = function submitNote(event) {
+      event.preventDefault();
+      const details = byId("details").value.trim();
+      if (!details) { byId("saved").textContent = "Enter some details first."; return; }
+      const note = { day:day.value, category:byId("category").value, author:byId("author").value, details };
+      if (editing) Object.assign(editing, note);
+      else entries.unshift(note);
+      form.reset();
+      clearFilters();
+      saveNotes("Entry saved in this tab.");
+    };
+    renderNotes();
+  }
+
   // Request all pages for this patient's six LOINC codes. Show the newest result per code.
   async function results(client) {
     const id = client.patient.id;
     if (!id) throw new Error("Missing patient context");
     const query = new URLSearchParams({ patient:id, code:Object.values(codes).join(",") });
     const items = await client.request("Observation?" + query, { flat:true, pageLimit:0 });
-    const latest = new Map();
+    const latest = new Map(), labs = [];
     for (const item of items) {
       if (item.resourceType !== "Observation" || ["cancelled","entered-in-error"].includes(item.status)) continue;
       const ref = item.subject?.reference;
       if (ref && ref !== "Patient/" + id && ref !== client.state.serverUrl.replace(/\/$/, "") + "/Patient/" + id) continue;
       const code = loinc(item);
       if (!code) continue;
+      if (code === codes.hdl || code === codes.ldl) labs.push(item);
       const previous = latest.get(code);
       const time = Date.parse(dateOf(item));
       const priorTime = Date.parse(dateOf(previous));
       if (!previous || Number.isNaN(priorTime) || time > priorTime) latest.set(code, item);
     }
+    timeline(labs);
     byId("message").textContent = latest.size ? "" : "This sandbox patient has no matching observations.";
-    if (!latest.size) return latest;
+    if (!latest.size) return { latest, labs };
     for (const key of ["height","hdl","ldl"]) {
       const item = latest.get(codes[key]);
       row(key, quantity(item), item);
     }
     row("pressure", ...bloodPressure(latest));
     byId("results").hidden = false;
-    return latest;
+    return { latest, labs };
   }
 
   // Copy only the displayed patient details and measured quantities into a local FHIR collection.
-  function snapshot(patient, latest) {
+  function snapshot(patient, latest, earlier) {
     const fullUrl = "urn:uuid:" + crypto.randomUUID();
     const person = { resourceType:"Patient", gender:patient.gender, birthDate:patient.birthDate };
     if (patientName(patient) !== missing) person.name = [{ text:patientName(patient) }];
     const entry = [{ fullUrl, resource:person }];
     const [pressure] = bloodPressure(latest);
-    for (const [code, item] of latest) {
+    const readings = [...latest];
+    for (const item of earlier) readings.push([loinc(item), item]);
+    for (const [code, item] of readings) {
       const bp = [codes.pressure, codes.systolic, codes.diastolic].includes(code);
       if (bp && (!pressure || (code !== codes.pressure && latest.has(codes.pressure)))) continue;
       if (!bp && !quantity(item)) continue;
@@ -282,17 +469,19 @@
   }
 
   // Enable sharing after results load. Nothing leaves the page until the patient clicks Create.
-  function setupSharing(patient, latest) {
+  function setupSharing(patient, latest, labs) {
     const button = byId("create"), status = byId("share-status"), link = byId("link");
-    byId("sharing").hidden = false;
+    byId("share-jump").hidden = byId("sharing").hidden = false;
+    const earlier = labs.filter(item => latest.get(loinc(item)) !== item && quantity(item));
+    byId("history-choice").hidden = !earlier.length;
     if (!latest.size) status.textContent = "Only your personal details will be shared.";
     // Show the same encrypted record link as selectable text and a bordered QR code.
     button.onclick = async function generate() {
-      button.disabled = true;
+      byId("history").disabled = button.disabled = true;
       status.textContent = "Encrypting your record and creating the link…";
       try {
         await loadEncoder();
-        link.value = await createLink(snapshot(patient, latest));
+        link.value = await createLink(snapshot(patient, latest, byId("history").checked ? earlier : []));
         const qr = window.qrcode(0, "M");
         qr.addData(link.value);
         qr.make();
@@ -304,7 +493,7 @@
         byId("output").hidden = false;
         status.textContent = "Ask your provider to scan this code or copy the link below.";
       } catch {
-        button.disabled = false;
+        byId("history").disabled = button.disabled = false;
         status.textContent = "We couldn’t create your link. Please try again later.";
       }
     };
@@ -336,6 +525,7 @@
       byId("age").textContent = age(patient.birthDate);
       status.textContent = "";
       byId("record").hidden = false;
+      journal(client);
     } catch {
       byId("signed-out").hidden = false;
       status.textContent = client ? "We couldn’t load your details. Please sign in again." :
@@ -344,11 +534,13 @@
       return;
     }
     try {
-      const latest = await results(client);
+      const { latest, labs } = await results(client);
       if (client.state.serverUrl.startsWith("https://launch.smarthealthit.org/")) {
-        setupSharing(patient, latest);
+        setupSharing(patient, latest, labs);
       }
     } catch {
+      byId("lab-status").textContent = "Lab history is unavailable.";
+      byId("print").disabled = true;
       byId("message").textContent = "We couldn’t load your recent results. Please sign in again or try later.";
     }
   }
