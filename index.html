@@ -81,7 +81,81 @@
     #importer p, #importer button { margin:.5rem 0 }
     #importer fieldset { min-width:0; margin:.7rem 0; border:1px solid #748a99; border-radius:.5rem }
     #importer input[type=file] { white-space:normal }
+    .back { display:none }
+    :focus-visible { outline:3px solid #3262ab; outline-offset:4px }
+    [hidden] { display:none !important }
+    @media screen {
+      body { background:#f5f7f4; color:#173d39; font-size:1rem; border:0 }
+      main { max-width:74rem; margin:0 auto 4rem; padding:0 clamp(.8rem,3vw,2rem) }
+      header { min-height:5.3rem; gap:.5rem; border-bottom:1px solid #dae3df; margin-bottom:1.6rem }
+      h1,.menu a,#results dt { display:flex; align-items:center; gap:.75rem }
+      h1 { font-size:clamp(1.1rem,3vw,1.55rem) }
+      h1 svg { padding:.5rem; background:#07685a; color:white; border-radius:.85rem; width:1.6rem; height:1.6rem }
+      #sign-out { font-size:.95rem; color:#365953 }
+      h2 { font-size:1.4rem; letter-spacing:-.035em }
+      #record { display:grid; grid-template-columns:13rem minmax(0,1fr); gap:2rem }
+      .menu { position:sticky; top:1rem; align-self:start; display:grid; margin:0; gap:.35rem; align-items:stretch }
+      .menu a { background:none; color:#375b55; text-decoration:none; padding:.9rem; border-radius:.85rem; font-weight:550 }
+      .menu a[aria-current],.menu a:hover { background:#d8efe5; color:#06574b }
+      #share-jump { background:#08695b; color:white; justify-content:center; margin-top:1rem }
+      .tools a,button,nav a { text-decoration:none; border-radius:.75rem }
+      button:hover,.tools a:hover,nav a:hover { filter:brightness(.93) }
+      button:active { transform:translateY(1px) }
+      section { margin:0 0 1.4rem; border:1px solid #dce6e1; border-radius:1.3rem; box-shadow:0 3px 9px #1a483907; padding:clamp(1rem,3vw,1.65rem) }
+      #profile,#signed-out { background:linear-gradient(120deg,#e1f3e8,#d0eee9); position:relative; overflow:hidden; isolation:isolate }
+      .land { position:absolute; right:0; bottom:0; width:48%; z-index:-1 }
+      #profile h2 { font-size:.8rem; text-transform:uppercase; letter-spacing:.1em; color:#35665b; margin:0 }
+      #identity { width:65%; grid-template-columns:1fr 1.35fr 1fr; gap:.75rem }
+      #identity div:first-child { grid-column:1/-1 }
+      #identity div:first-child dt { position:absolute; clip-path:inset(50%) }
+      #name,#signed-out h2 { font:normal clamp(2rem,4vw,2.9rem)/1.2 Georgia,serif; letter-spacing:-.035em }
+      #gender { text-transform:capitalize }
+      #signed-out { margin:8vh auto; max-width:56rem; padding:clamp(1.5rem,5vw,4rem) }
+      #signed-out p { max-width:52%; font-size:1.1rem; color:#315850; margin:1rem 0 1.5rem }
+      .metrics { background:transparent; border:0; box-shadow:none; padding:0 }
+      #results { display:grid; gap:.75rem; grid-template-columns:repeat(4,minmax(0,1fr)) }
+      #results div,#results div:last-child { display:block; background:white; border:1px solid #dce6e1; border-radius:1rem; padding:1rem }
+      #results dt { font-weight:550; font-size:.94rem; gap:.4rem; margin-bottom:.65rem }
+      #results svg { flex:none; background:#e1f4ed; color:#06705f; padding:.35rem; border-radius:.7rem }
+      #results div:nth-child(2) svg { background:#ffebe6; color:#af453b }
+      #results div:last-child svg { background:#efebff; color:#5342aa }
+      #results dd { text-align:left; font-size:clamp(1.05rem,1.7vw,1.32rem); color:#153d37; letter-spacing:-.025em }
+      #results small { letter-spacing:0; font-size:.86rem; margin-top:.2rem }
+      #charts figure { background:white; border-radius:1rem; padding:1rem }
+      #timeline>.tools { max-width:30rem }
+      #charts [role=status] { min-height:1.6rem }
+      #importer, .secondary,.tools a:not(.menu a) { background:#e9f5ef }
+      #journal>p:first-of-type,#documents>p:first-of-type,#meds>p:first-of-type { border-left:3px solid #d7ad5b; padding-left:1rem; margin-bottom:.8rem }
+      #doc-editor,#editor { border-block:1px solid #dce6e1; padding:.3rem 0 }
+      #doc-editor[open],#editor[open] { padding-bottom:1rem }
+      input,textarea,select { border-radius:.65rem }
+      @media(max-width:68rem) {
+        #record { display:block }
+        .back { display:inline-block; margin-top:1rem }
+        .menu { position:static; grid-template-columns:repeat(3,1fr); margin-bottom:1rem }
+        #share-jump { margin:0; justify-content:start }
+      }
+      @media(max-width:49rem) {
+        #results { grid-template-columns:repeat(2,minmax(0,1fr)) }
+        #identity,#signed-out p { width:100%; max-width:none }
+        #profile,#signed-out { padding-bottom:6.5rem }
+        .land { width:13rem }
+        .menu { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.35rem }
+        .menu a { background:white; font-size:.9rem; padding:.65rem; gap:.4rem }
+        .menu svg { flex:none; width:1.15rem }
+        header { margin-bottom:1rem; min-height:4.6rem }
+        #signed-out nav { gap:1rem }
+      }
+      @media(max-width:26rem) {
+        #results div,#results div:last-child { padding:.7rem }
+        #results dt { flex-direction:column; align-items:start; font-size:.88rem }
+        .menu a { font-size:.83rem; padding:.55rem .35rem; min-height:2rem }
+        #identity { font-size:.9rem; gap:.4rem }
+        h1 svg { width:1.2rem; height:1.2rem }
+      }
+    }
     @media print {
+      .land, h1 svg,#results svg { display:none }
       #importer,#documents,#meds { display:none }
       body { background:white; border:0; font-size:11pt }
       main { margin:0 }
@@ -91,20 +165,39 @@
   </style>
 </head>
 <body>
-<main>
+<main id="top">
   <header>
-    <h1>My health record</h1>
+    <h1><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21C-5 10 5 0 12 7C19 0 29 10 12 21ZM3 12h5l2-3 3 6 2-3h6"/></svg>My health record</h1>
     <a href="./" id="sign-out" hidden>Sign out</a>
   </header>
   <p role="status" id="status">Checking sign-in…</p>
   <section id="signed-out" hidden>
-    <h2>View your record</h2>
-    <p>Sign in to see your personal details and recent results.</p>
+    <svg class="land" aria-hidden="true" viewBox="0 0 440 220" preserveAspectRatio="xMaxYMax meet">
+<circle cx="294" cy="88" r="51" fill="#ffd185"/>
+<path d="M45 220Q137 98 185 119T320 105Q390 51 440 71V220" fill="#96c9b7"/>
+<path d="M105 220Q170 164 249 148T440 93V220" fill="#5ca796"/>
+<path d="M113 220Q218 120 306 161T440 154V220" fill="#328473"/>
+<path d="M240 220Q394 176 440 130V220" fill="#155c54"/>
+<path d="M210 220Q289 190 242 178T287 139Q228 162 264 174T266 220" fill="#cfebdb"/>
+<g fill="#154f49"><defs><path id="tree" d="M0 0l-14 39h7l-11 22H18L7 39h7Z"/></defs><use href="#tree" x="389" y="89"/><use href="#tree" transform="translate(359 114) scale(.8)"/><use href="#tree" transform="translate(419 108) scale(.6)"/></g>
+<path d="M184 68q7-2 12 5 2-8 11-10m5-18q6 0 9 5 3-6 9-6" stroke="#24695f" stroke-width="2.5" fill="none"/></svg><h2>Your health, in one place</h2>
+    <p>See your latest results, follow changes over time and prepare for your next visit. Use a sandbox patient to explore.</p>
     <nav><a href="./launch.html">Sign in</a><a href="./health.html">Health check</a></nav>
   </section>
-  <div id="record" hidden>
-    <section>
-      <h2>Personal details</h2>
+  <div id="record" hidden>    <div class="tools menu" role="navigation" aria-label="Record sections">
+      <a href="#profile"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v11h-6v-7H9v7H3Z"/></svg>Overview</a><a href="#timeline"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M6 15l5-6 4 3 6-8"/></svg>Lab trends</a>
+      <a href="#meds"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l8-8a5.65 5.65 0 018 8l-8 8a5.65 5.65 0 01-8-8ZM8 8l8 8"/></svg>Medications</a><a href="#documents"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6q0-2 2-2h6l3 3h7q2 0 2 2v10H2ZM3 10h18"/></svg>Medical records</a><a href="#journal"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18H5ZM9 8h6M9 12h6M9 16h3"/></svg>Care notes</a><a id="share-jump" href="#sharing" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11H3v10h18V11h-2M12 15V3M7 8l5-5 5 5"/></svg>Share record</a>
+    </div>
+<div class="content">
+    <section id="profile"><svg class="land" aria-hidden="true" viewBox="0 0 440 220" preserveAspectRatio="xMaxYMax meet">
+<circle cx="294" cy="88" r="51" fill="#ffd185"/>
+<path d="M45 220Q137 98 185 119T320 105Q390 51 440 71V220" fill="#96c9b7"/>
+<path d="M105 220Q170 164 249 148T440 93V220" fill="#5ca796"/>
+<path d="M113 220Q218 120 306 161T440 154V220" fill="#328473"/>
+<path d="M240 220Q394 176 440 130V220" fill="#155c54"/>
+<path d="M210 220Q289 190 242 178T287 139Q228 162 264 174T266 220" fill="#cfebdb"/>
+<g fill="#154f49"><defs><path id="sapling" d="M0 0l-14 39h7l-11 22H18L7 39h7Z"/></defs><use href="#sapling" x="389" y="89"/><use href="#sapling" transform="translate(359 114) scale(.8)"/><use href="#sapling" transform="translate(419 108) scale(.6)"/></g>
+<path d="M184 68q7-2 12 5 2-8 11-10m5-18q6 0 9 5 3-6 9-6" stroke="#24695f" stroke-width="2.5" fill="none"/></svg><h2>Personal details</h2>
       <dl id="identity">
         <div><dt>Name</dt><dd id="name"></dd></div>
         <div><dt>Gender</dt><dd id="gender"></dd></div>
@@ -112,18 +205,14 @@
         <div><dt>Age</dt><dd id="age"></dd></div>
       </dl>
     </section>
-    <div class="tools">
-      <a href="#recent">Recent results</a><a href="#timeline">Lab timeline</a>
-      <a href="#meds">Medications</a><a href="#documents">Medical records</a><a href="#journal">Care notes</a><a id="share-jump" href="#sharing" hidden>Share</a>
-    </div>
-    <section>
+    <section class="metrics">
       <h2 id="recent">Recent results</h2>
       <p role="status" id="message">Loading results…</p>
       <dl id="results" hidden>
-        <div><dt>Height</dt><dd id="height"></dd></div>
-        <div><dt>Blood pressure</dt><dd id="pressure"></dd></div>
-        <div><dt>HDL</dt><dd id="hdl"></dd></div>
-        <div><dt>LDL</dt><dd id="ldl"></dd></div>
+        <div><dt><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h8v20H8ZM8 6h4M8 10h3M8 14h4M8 18h3"/></svg>Height</dt><dd id="height"></dd></div>
+        <div><dt><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Blood pressure</dt><dd id="pressure"></dd></div>
+        <div><dt><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2Q5 11 5 15a7 7 0 0014 0Q19 11 12 2ZM9 15q0 2 2 3"/></svg>HDL</dt><dd id="hdl"></dd></div>
+        <div><dt><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8M10 3v7L4 20q0 1 2 1h12q2 0 2-1l-6-10V3M8 14h8"/></svg>LDL</dt><dd id="ldl"></dd></div>
       </dl>
     </section>
     <section id="timeline">
@@ -249,7 +338,7 @@
         <button type="button" id="copy">Copy link</button>
       </div>
     </section>
-  </div>
+  </div></div>
 </main>
 <script>
   const codes = { height:"8302-2", pressure:"85354-9", systolic:"8480-6",
@@ -1108,6 +1197,14 @@
       byId("age").textContent = age(patient.birthDate);
       status.textContent = "";
       byId("record").hidden = false;
+      // Give phone users a shortcut back to the record menu from long sections.
+      for (const section of document.querySelectorAll("#timeline,#meds,#documents,#journal,#sharing")) {
+        const back = element("a","↑ Back to menu");
+        back.href = "#top";
+        back.className = "back";
+        section.append(back);
+      }
+      highlightSection();
       journal(client);
       documents();
     } catch {
@@ -1128,6 +1225,17 @@
       byId("message").textContent = "We couldn’t load your recent results. Please sign in again or try later.";
     }
   }
+  // Highlight the section nearest the top as the patient reads through the record.
+  function highlightSection() {
+    const links = document.querySelectorAll(".menu a:not([hidden])");
+    let active = links[0];
+    for (const link of links) {
+      link.removeAttribute("aria-current");
+      if (document.querySelector(link.hash).getBoundingClientRect().top <= 100) active = link;
+    }
+    if (active) active.setAttribute("aria-current","location");
+  }
+  window.addEventListener("scroll",highlightSection,{passive:true});
   document.addEventListener("DOMContentLoaded", start);
 </script>
 </body>
