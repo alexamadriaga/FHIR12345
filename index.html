@@ -191,6 +191,9 @@
     .sample-actions { display:flex; gap:.6rem; margin:.6rem 0; flex-wrap:wrap }
     #sample-picker { min-width:0; flex:1 1 15rem }
     @media print { .sample-actions,#sample-help { display:none } }
+    .range-note { background:#edf5f6; padding:.65rem .85rem; border-radius:.55rem; margin:.65rem 0; color:#25464a }
+    .range-note a { padding:0 }
+    @media print { .plots svg { print-color-adjust:exact } }
   </style>
 </head>
 <body>
@@ -265,7 +268,7 @@
     </section>
     <section id="timeline">
       <h2>Lab results &amp; trends</h2>
-      <p>Search by name or code to follow a test over time.</p>
+      <p>Search by name or code to follow a test over time. A reference range helps you compare results. Your personal treatment goal may differ.</p>
       <p role="status" id="coverage"></p>
       <div class="tools">
         <label>Search labs<input type="search" id="lab-find" placeholder="Glucose, CBC or a code"></label>
@@ -493,10 +496,74 @@
     return !/^(?:not recorded|not available|no result|n\/a|unknown|pending|[-–—]*)$/i.test(resultText(item).trim());
   }
 
+  // Translate known unit spellings for display only. Keep source numbers and UCUM codes intact.
+  function unitLabel(q) {
+    const raw = (q?.unit || q?.code || "").trim();
+    const aliases = {"mm[Hg]":"mmHg","[lb_av]":"lb","kg/m2":"kg/m²","umol/L":"µmol/L",
+      "10*9/L":"10⁹/L","10*12/L":"10¹²/L","10*3/uL":"10³/µL","10*6/uL":"10⁶/µL",
+      "mL/min/{1.73_m2}":"mL/min/1.73 m²","mL/min/1.73m2":"mL/min/1.73 m²",
+      "mL/min/{1.73m2}":"mL/min/1.73 m²","mL/min/1.73 m2":"mL/min/1.73 m²",
+      "mL/min/1.73m²":"mL/min/1.73 m²","mL/min/{1.73_m^2}":"mL/min/1.73 m²"};
+    return Object.hasOwn(aliases,raw) ? aliases[raw] : raw;
+  }
+
+  // Use a single unqualified numeric reference interval only when its units match this reading.
+  function reference(item) {
+    const ranges = item.referenceRange || [];
+    const q = item.valueQuantity, unit = unitLabel(q);
+    const flags = (item.interpretation || []).map(concept).filter(Boolean).join(", ");
+    const label = labName(item);
+    const unavailable = /platelet distribution width|^PDW\b/i.test(label) ?
+      "No lab range supplied. Check the platelet width and unit against the original report." :
+      "Reference range unavailable. Check the original report.";
+    if (!ranges.length) {
+      if (/estimated glomerular filtration rate|\begfr\b/i.test(label) && unit === "mL/min/1.73 m²") {
+        const comparison = !Number.isFinite(q.value) || q.comparator ? "" :
+          q.value < 90 ? "This reading is below that level. " : "This reading is at or above that level. ";
+        return {text:"No lab range supplied. General adult eGFR guide: 90 or higher (mL/min/1.73 m²). " +
+          comparison + "Age and urine albumin also matter.",guide:true};
+      }
+      return {text:flags ? "Lab interpretation: " + flags : unavailable};
+    }
+    const r = ranges[0];
+    const description = ranges.map(range => bounds(range)).join(" / ");
+    const fallback = {text:"Reference range: " + description + (flags ? " · Lab interpretation: " + flags : "")};
+    if (ranges.length!==1 || !unit || !Number.isFinite(q?.value) || q.comparator ||
+        r.age || r.appliesTo?.length || r.text ||
+        (r.type && !r.type.coding?.some(c=>c.code==="normal"))) return fallback;
+    for (const bound of [r.low,r.high]) {
+      if (bound && unitLabel(bound) && unitLabel(bound)!==unit) {
+        return {text:fallback.text + " · Units differ. No comparison made."};
+      }
+      if (bound && (!Number.isFinite(bound.value) || bound.comparator || unitLabel(bound)!==unit ||
+          (bound.code && q.code && bound.code!==q.code))) return fallback;
+    }
+    const low = r.low?.value, high = r.high?.value;
+    if ((low==null && high==null) || low>high) return fallback;
+    const interval = low==null ? "≤ "+high : high==null ? "≥ "+low : low+"–"+high;
+    const position = q.value<low ? "Below range" : q.value>high ? "Above range" : "Within range";
+    const source = item.exampleRange ? "Example range" : "Reference range";
+    return {low,high,source,text:source+": "+interval+" "+unit+" · "+(flags ? "Lab interpretation: "+flags : position)};
+  }
+
+  // Explain the applicable range or show the general adult kidney guide with its source.
+  function rangeNote(info) {
+    const note = element("p",info.text);
+    note.className = "range-note";
+    if (info.guide) {
+      const link = element("a","National Kidney Foundation");
+      link.href = "https://www.kidney.org/kidney-topics/estimated-glomerular-filtration-rate-egfr";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      note.append(" ",link);
+    }
+    return note;
+  }
+
   // Display the original number, unit and any less-than or greater-than sign.
   function measure(q) {
     if (!Number.isFinite(q?.value)) return "";
-    return ((q.comparator || "") + displayNumber(q.value) + " " + (q.unit || q.code || "")).trim();
+    return ((q.comparator || "") + displayNumber(q.value) + " " + unitLabel(q)).trim();
   }
 
   // Read R4 value fields, including qualitative results, ranges and ratios.
@@ -521,9 +588,9 @@
   // Add the reported status, interpretation and coding details to the patient's dated result.
   function describeLab(line, item) {
     if (item.panelName) line.append(element("small","Panel: " + item.panelName));
-    for (const range of item.referenceRange || []) line.append(element("p","Reference range: " + bounds(range)));
+    line.append(rangeNote(reference(item)));
     const flags = (item.interpretation || []).map(concept).filter(Boolean);
-    if (flags.length) line.append(element("p","Lab interpretation: " + flags.join(", ")));
+    if (flags.length && reference(item).guide) line.append(element("p","Lab interpretation: " + flags.join(", ")));
     if (item.status) line.append(element("small","Status: " + item.status));
     const terms = [codeList(item.code),codeList(item.valueCodeableConcept)].filter(Boolean);
     if (terms.length) {
@@ -559,8 +626,8 @@
   function quantity(item) {
     const q = item?.valueQuantity;
     if (!Number.isFinite(q?.value)) return null;
-    const unit = q.unit || q.code || "";
-    return { number:(q.comparator || "") + displayNumber(q.value,loinc(item) === codes.bmi ? 1 : 2), unit:unit === "mm[Hg]" ? "mmHg" : unit === "[lb_av]" ? "lb" : unit === "kg/m2" ? "kg/m²" : unit };
+    const unit = unitLabel(q);
+    return { number:(q.comparator || "") + displayNumber(q.value,loinc(item) === codes.bmi ? 1 : 2), unit };
   }
 
   // Show the panel's two component values, or separate readings from the same measurement time.
@@ -765,7 +832,7 @@
     for (const old of charts.querySelectorAll("svg")) chartSize.unobserve(old);
     charts.replaceChildren();
     for (const points of series.values()) {
-      const name = labName(points[0].item) + " · " + quantity(points[0].item).unit;
+      const name = labName(points[0].item);
       const card = document.createElement("figure");
       card.style.setProperty("--ink", name.startsWith("HDL") ? "#006d66" : "#414da4");
       const last = points.at(-1);
@@ -788,7 +855,19 @@
       svg.setAttribute("aria-label",name + ". " + points.map(p=>p.date + " " + displayNumber(p.value) + (local.includes(p.item) ? " patient-entered" : "")).join(", "));
       const cursor = element("p","Tap a point for its date and value.");
       cursor.setAttribute("role","status");
-      card.append(caption,summary,svg,cursor);
+      const laboratory = charts.id === "charts";
+      const refs = laboratory ? points.map(p=>reference(p.item)) : [];
+      const current = refs.at(-1);
+      const uniform = current && (current.low != null || current.high != null) &&
+        refs.every(r=>r.low===current.low && r.high===current.high && r.source===current.source);
+      card.append(caption,summary);
+      if (laboratory) {
+        if (dates.get(last.date).length === 1) card.append(rangeNote(current));
+        else card.append(element("p","Select each reading to check its range."));
+        if (uniform) card.append(element("small","Shaded area · " + current.source.toLowerCase()));
+        else if (refs.some(r=>r.low!=null || r.high!=null)) card.append(element("small","Ranges differ or are missing. Check each date below."));
+      }
+      card.append(svg,cursor);
       charts.append(card);
       // Redraw labels to fit the available width when a phone rotates or the window changes.
       svg.plot = function plot() {
@@ -809,10 +888,23 @@
           low = Math.min(low,p.value);
           high = Math.max(high,p.value);
         }
+        // Include both reference limits on the axis, even when every reading is outside the range.
+        if (uniform) {
+          for (const limit of [current.low,current.high]) if (limit!=null) {
+            low = Math.min(low,limit);
+            high = Math.max(high,limit);
+          }
+        }
         const pad = Math.max((high-low)*.24,Math.abs(high)*.05,.01);
         const step = Math.pow(10,Math.floor(Math.log10(pad)));
-        const bottom = Math.max(0,Math.floor((low-pad)/step)*step);
+        const bottom = Math.max(low<0 ? -Infinity : 0,Math.floor((low-pad)/step)*step);
         const top = Math.ceil((high+pad)/step)*step;
+        if (uniform) {
+          const y1 = 180-152*((current.high ?? top)-bottom)/(top-bottom);
+          const y2 = 180-152*((current.low ?? bottom)-bottom)/(top-bottom);
+          shape("rect",{x:49,y:y1,width:width-70,height:y2-y1,fill:"#d6f3e6"});
+          for (const y of [y1,y2]) shape("path",{d:"M49 "+y+" H"+(width-21),stroke:"#24765c","stroke-dasharray":"4 3"});
+        }
         const ink = "#455e71";
         for (let i=0;i<=4;i++) {
           const y = 180-i*38;
@@ -850,7 +942,7 @@
             valueX=p.x;
           }
           const personal = local.includes(p.item);
-          const info = p.date+" · "+displayNumber(p.value)+" "+unit+(personal ? " · Patient-entered" : "");
+          const info = p.date+" · "+displayNumber(p.value)+" "+unit+(personal ? " · Patient-entered" : "")+(laboratory ? " · "+reference(p.item).text : "");
           shape("circle",{cx:p.x,cy:p.y,r:5,stroke:"currentColor","stroke-width":2.5,fill:personal?"white":"currentColor"});
           const hit = shape("circle",{cx:p.x,cy:p.y,r:12,fill:"transparent",tabindex:0,"aria-label":info});
           // Show the selected reading for touch, mouse and keyboard users.
@@ -1509,6 +1601,14 @@
         code:{text:title,coding:[{system:"http://loinc.org",code,display:title}]}};
       if (typeof value === "string") item.valueString = value;
       if (Number.isFinite(value)) item.valueQuantity = {value,unit:units,system:"http://unitsofmeasure.org",code:units==="µmol/L"?"umol/L":units};
+      // These illustrative lab intervals are confined to fictional profiles and their exact units.
+      const examplesByCode = {"2951-2":[135,145],"2823-3":[3.5,5],"777-3":[150,400],"6690-2":[4,11],
+        "3016-3":[0.4,4],"718-7":[12,16],"1742-6":[7,40],"2276-4":[15,150],"14682-9":[60,110]};
+      const limits = examplesByCode[code];
+      if (limits) {
+        item.exampleRange = true;
+        item.referenceRange = [{low:{value:limits[0],unit:units},high:{value:limits[1],unit:units}}];
+      }
       records.push(item);
       return item;
     }
