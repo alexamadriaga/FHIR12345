@@ -3,15 +3,47 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in | SMART Patient App</title>
-  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <title>Sign in | FHIR Without Borders</title>
+  <style>
+    body { margin:0; background:#f5f7f4; color:#173d39; font:1rem/1.55 system-ui,sans-serif }
+    main { max-width:62rem; margin:auto; padding:0 1rem }
+    header { display:flex; align-items:center; gap:.75rem; padding:1rem 0; font-weight:700; font-size:clamp(1.1rem,4vw,1.5rem); border-bottom:1px solid #dae3df }
+    header svg { padding:.55rem; background:#07685a; color:white; border-radius:.85rem }
+    em { display:block; font:italic 1rem Georgia,serif; color:#35665b }
+    section { position:relative; isolation:isolate; overflow:hidden; margin:8vh auto; border-radius:1.5rem; padding:clamp(1.4rem,5vw,4rem); background:linear-gradient(120deg,#e1f3e8,#d0eee9) }
+    .land { position:absolute; bottom:0; right:0; width:47%; z-index:-1 }
+    h1 { margin:1rem 0; font:normal clamp(2rem,4vw,3rem)/1.12 Georgia,serif; letter-spacing:-.035em }
+    p,h1 { max-width:55% }
+    strong { color:#226359; font-size:.85rem; letter-spacing:.08em }
+    a { display:inline-block; color:#07584b; font-weight:600; padding:.75rem 0 }
+    #retry { color:white; background:#00665f; border-radius:.75rem; padding:.75rem 1rem; margin-right:1rem }
+    [hidden] { display:none }
+    @media(max-width:42rem) { p,h1 { max-width:none } section { margin:2rem auto; padding-bottom:9rem } .land {width:17rem} }
+  </style>
 </head>
 <body>
   <main>
-    <h1>Starting patient sign-in…</h1>
-    <p>You are leaving this page for the SMART sandbox. Sign in there as the patient, then the sandbox sends you back here.</p>
-    <p id="error"></p>
+    <header><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21C-5 10 5 0 12 7C19 0 29 10 12 21ZM3 12h5l2-3 3 6 2-3h6"/></svg><span>FHIR Without Borders<em>Your health. Your history. Anywhere.</em></span></header>
+    <section>
+    <svg class="land" aria-hidden="true" viewBox="0 0 440 220" preserveAspectRatio="xMaxYMax meet">
+<circle cx="294" cy="88" r="51" fill="#ffd185"/>
+<path d="M45 220Q137 98 185 119T320 105Q390 51 440 71V220" fill="#96c9b7"/>
+<path d="M105 220Q170 164 249 148T440 93V220" fill="#5ca796"/>
+<path d="M113 220Q218 120 306 161T440 154V220" fill="#328473"/>
+<path d="M240 220Q394 176 440 130V220" fill="#155c54"/>
+<path d="M210 220Q289 190 242 178T287 139Q228 162 264 174T266 220" fill="#cfebdb"/>
+<g fill="#154f49"><defs><path id="tree" d="M0 0l-14 39h7l-11 22H18L7 39h7Z"/></defs><use href="#tree" x="389" y="89"/><use href="#tree" transform="translate(359 114) scale(.8)"/><use href="#tree" transform="translate(419 108) scale(.6)"/></g>
+<path d="M184 68q7-2 12 5 2-8 11-10m5-18q6 0 9 5 3-6 9-6" stroke="#24695f" stroke-width="2.5" fill="none"/></svg>
+      <strong>SMART SANDBOX</strong>
+      <div role="status">
+        <h1>Opening patient sign-in…</h1>
+        <p id="message">Choose a sample patient in the SMART sandbox. You’ll return here to explore their health record.</p>
+      </div>
+      <a id="retry" href="./launch.html" hidden>Try again</a>
+      <a href="./index.html">Back to home</a>
+    </section>
   </main>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script>
     // Patient standalone against the SMART Health IT R4 sandbox.
     // The sandbox reads the "/sim/..." segment and shows a patient login
@@ -31,7 +63,14 @@
 
     // authorize() redirects the browser. Code after it does not run
     // unless the sandbox cannot be reached.
-    FHIR.oauth2.authorize({
+    // Keep navigation available if the client library or sandbox cannot start sign-in.
+    function signInError() {
+      document.querySelector("h1").textContent = "We couldn’t start sign-in";
+      document.getElementById("message").textContent = "Check your connection and try again, or return home to explore a sample patient.";
+      document.getElementById("retry").hidden = false;
+    }
+    if (!window.FHIR) signInError();
+    else FHIR.oauth2.authorize({
       // Public client. The sandbox does not require a registered secret.
       clientId: "my_web_app",
       // launch/patient asks the sandbox to pick the patient during sign-in.
@@ -40,10 +79,7 @@
       // into the full GitHub Pages URL before sending it.
       redirectUri: "index.html",
       iss: sandboxIss
-    }).catch(function (error) {
-      document.querySelector("h1").textContent = "Could not start sign-in";
-      document.getElementById("error").textContent = error.message || String(error);
-    });
+    }).catch(signInError);
   </script>
 </body>
 </html>
