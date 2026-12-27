@@ -277,14 +277,14 @@
         <button class="secondary" id="print">Print results</button>
       </div>
       <details id="importer" hidden>
-        <summary>Add lab results from a PDF</summary>
-        <p>Use a sample report only. This browser reads up to 20 pages (10 MB). The PDF stays on this device.</p>
+        <summary>Add any lab test · PDF or manual entry</summary>
+        <p>Use a sample report only. Review each row against the original. Include the specimen in the test name when relevant. Uncoded entries with the same name and unit share a graph. Enter missing tests or scanned results manually. This browser reads up to 20 pages (10 MB). The PDF stays on this device.</p>
         <p>Confirmed results appear in this tab and printed timelines until you sign out or close the tab. They won’t change your provider’s record, recent results or QR link.</p>
         <label>Choose a PDF<input id="pdf" type="file" accept=".pdf,application/pdf"></label>
         <p id="pdf-status" role="status"></p>
         <form id="review">
           <div id="drafts"></div>
-          <button class="secondary" type="button" id="manual">Enter a result manually</button>
+          <button class="secondary" type="button" id="manual">Add any test manually</button>
           <div id="confirm-box" hidden>
             <label><input id="checked" type="checkbox" required disabled> I checked the patient, collection dates, values and units against the report.</label>
             <button>Save to lab timeline</button>
@@ -296,10 +296,12 @@
           <legend>Review result</legend>
           <p></p>
           <div class="tools">
-            <label>Test<select name="test" required><option value="">Choose test</option><option>HDL</option><option>LDL</option></select></label>
+            <label>Test<input name="test" required pattern=".*\S.*" placeholder="Any test name"></label>
             <label>Collection date<input name="date" type="date" required></label>
-            <label>Value<input name="value" type="number" min="0" step="any" required></label>
-            <label>Unit<select name="unit" required><option value="">Choose unit</option><option>mg/dL</option><option>mmol/L</option></select></label>
+            <label>Result<input name="value" required pattern=".*\S.*" placeholder="4.2, &lt;5 or Negative"></label>
+            <label>Unit (if reported)<input name="unit" placeholder="As printed"></label>
+            <label>LOINC (optional)<input name="loinc" pattern="[0-9]{1,8}\x2D[0-9]" placeholder="e.g. 2276-4"></label>
+            <label>Reference range (optional)<input name="range" placeholder="As printed"></label>
             <label>Ordered by (optional)<input name="doctor" maxlength="100"></label>
           </div>
           <button type="button" class="secondary">Skip result</button>
@@ -474,6 +476,8 @@
   // Use system and code for comparisons. Similar names alone cannot identify equivalent tests.
   function labKey(item) {
     const terms = item.code?.coding || [];
+    // Group uncoded personal results by their exact normalized name, separately from coded records.
+    if (item.patientEntry && !terms.length) return "personal:" + item.code.text.trim().replace(/\s+/g," ").toLowerCase();
     const coded = terms.find(c => c.system === "http://loinc.org" && c.code) ||
       terms.find(c => c.system === "http://snomed.info/sct" && c.code) ||
       terms.find(c => c.system && c.code);
@@ -490,6 +494,7 @@
 
   // Only offer tests with a reported result. Zero, false and negative findings are valid.
   function reported(item) {
+    if (item.patientEntry && item.valueString) return true;
     if (item.dataAbsentReason) return false;
     if (item.valueQuantity) return !!quantity(item);
     if (!Object.keys(item).some(key => key.startsWith("value") && item[key] != null)) return false;
@@ -527,7 +532,7 @@
     }
     const r = ranges[0];
     const description = ranges.map(range => bounds(range)).join(" / ");
-    const fallback = {text:"Reference range: " + description + (flags ? " · Lab interpretation: " + flags : "")};
+    const fallback = {text:(item.patientEntry ? "Patient-entered range: " : "Reference range: ") + description + (flags ? " · Lab interpretation: " + flags : "")};
     if (ranges.length!==1 || !unit || !Number.isFinite(q?.value) || q.comparator ||
         r.age || r.appliesTo?.length || r.text ||
         (r.type && !r.type.coding?.some(c=>c.code==="normal"))) return fallback;
@@ -683,41 +688,81 @@
     return missing;
   }
 
-  // Read selectable text a page at a time. Only suggest simple cholesterol rows with explicit units.
-  const importTests = {
-    "Ferritin": [
-        "2276-4",
-        "ng/mL"
-    ],
-    "Hemoglobin": [
-        "718-7",
-        "g/dL"
-    ],
-    "Vitamin B12": [
-        "2132-9",
-        "pg/mL"
-    ],
-    "TSH": [
-        "3016-3",
-        "mIU/L"
-    ],
-    "HbA1c": [
-        "4548-4",
-        "%"
-    ],
-    "ALT": [
-        "1742-6",
-        "U/L"
-    ],
-    "Sodium": [
-        "2951-2",
-        "mmol/L"
-    ],
-    "Potassium": [
-        "2823-3",
-        "mmol/L"
-    ]
-};
+  // Read a number with an optional inequality. Leave ratios, descriptive findings and ranges as text.
+  function numericResult(input) {
+    const match = /^(<=|>=|<|>|≤|≥)?\s*([+−-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)$/.exec(input);
+    if (!match) return null;
+    const value = Number(match[2].replace("−","-"));
+    if (!Number.isFinite(value)) return null;
+    const comparator = match[1]?.replace("≤","<=").replace("≥",">=");
+    return comparator ? {value,comparator} : {value};
+  }
+
+  // Reassemble columns by position, even when the PDF draws all test names before all values.
+  function reportLines(items) {
+    const lines = [];
+    const parts = items.filter(p=>p.str?.trim()).sort((a,b)=>b.transform[5]-a.transform[5]);
+    for (const part of parts) {
+      let line = lines.at(-1);
+      if (!line || Math.abs(line.y-part.transform[5])>2) {
+        line = {y:part.transform[5],cells:[]};
+        lines.push(line);
+      }
+      line.cells.push(part);
+    }
+    return lines.map(line=>line.cells.sort((a,b)=>a.transform[4]-b.transform[4]));
+  }
+
+  // Locate table headings so the current result is kept separate from prior values and reference limits.
+  function tableColumns(parts) {
+    const columns = parts.map(part=>({x:part.transform[4],label:part.str.trim().toLowerCase()}));
+    for (const col of columns) {
+      if (/^(test( name)?|component|analyte|investigation|analysis|exam)$/.test(col.label)) col.field="test";
+      if (/^(current )?(result|results|value)$/.test(col.label)) col.field="value";
+      if (/^units?$/.test(col.label)) col.field="unit";
+      if (/^collection date$/.test(col.label)) col.field="date";
+      if (/^(reference range|reference interval|normal range)$/.test(col.label)) col.field="range";
+    }
+    return columns.some(c=>c.field==="test") && columns.some(c=>c.field==="value") ? columns : null;
+  }
+
+  // Suggest fields from a row without a test-name dictionary. Keep the original line visible for review.
+  function suggestLab(raw, parts, columns, pageDate) {
+    const date = /\b(?:collected|collection date|specimen collected)\s*:?\s*(\d{4}-\d{2}-\d{2})\b/i.exec(raw)?.[1] || pageDate;
+    const line = raw.replace(/\s*\|?\s*\b(?:collected|collection date)\s*:?\s*\d{4}-\d{2}-\d{2}.*$/i,"").trim();
+    if (!line || /^(?:name|patient|date|dob|birth|age|sex|gender|accession|phone|fax|page|visit|simulated visit|sample|record|collection|collected|reported|received|printed|specimen|reference|range|normal|previous|prior|lab id|mrn|address|provider|ordered by|report date|order id|test name|units?)\b/i.test(line)) return;
+    const row = {date,unit:"",test:"",value:""};
+    if (columns && parts.length>1) {
+      for (const part of parts) {
+        const col = columns.filter(c=>c.x<=part.transform[4]+4).at(-1);
+        if (col?.field==="date") row.date = part.str.trim();
+        else if (col?.field) row[col.field] = ((row[col.field] || "")+" "+part.str).trim();
+      }
+      if (row.test && row.value) {
+        row.value = row.value.replace(/\s+[HL]$/,"");
+        return row;
+      }
+      return;
+    }
+    const clean = line.replace(/\s*\|\s*/g," ").replace(/\s+/g," ");
+    const finding = /^(.+?)\s+(not detected|not reactive|non[- ]?reactive|reactive|detected|positive|negative|no growth|trace|absent|present|equivocal|indeterminate|inconclusive|normal|abnormal|[0-9]+:[0-9]+|[1-4]?\+{1,4})(?:\s+.*)?$/i.exec(clean);
+    const numeric = /^(.+?)\s+(?:[HL]\s+)?((?:<=|>=|[<>≤≥])?\s*[+−-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(?:[HL]\s+)?([a-zA-Zµμ%°/][\w%µμ°./^*(){}²³⁶⁹-]*|10(?:\^|\*)\d+\/\S+)?(?:\s+.*)?$/.exec(clean);
+    const pair = /^(.+?):\s+(.+)$/.exec(clean);
+    const match = pair && !/^([<>≤≥]|[+−-]?\d)/.test(pair[2]) ? pair : finding || numeric || pair;
+    if (!match) return;
+    row.test = match[1].replace(/[:. ]+$/,"").trim();
+    if (!/[a-zA-Z]/.test(row.test) || /^\d{4}-\d\d-\d\d/.test(row.test)) return;
+    row.value = match[2].trim();
+    if (match===numeric) {
+      // Keep numbers that are part of a name (for example, complement 3) out of the result field.
+      if (!match[3] && /^\s+[<>≤≥]?[+-]?\d/.test(clean.slice(match[1].length+1+match[2].length))) return;
+      row.unit = match[3] || "";
+      if (/^[HL]$/.test(row.unit)) row.unit="";
+      if (/^\s*[-–]\s*\d/.test(clean.slice(clean.indexOf(row.value, row.test.length)+row.value.length))) return;
+    }
+    return row;
+  }
+
   // Read numeric lab rows locally and suggest only explicit collection dates.
   async function readReport(file) {
     if (file.size > 10000000) throw new Error("size");
@@ -731,31 +776,21 @@
       for (let n = 1; n <= doc.numPages; n++) {
         const page = await doc.getPage(n);
         const text = await page.getTextContent();
-        let line = "", y;
-        for (const part of text.items) {
-          if (!part.str?.trim()) continue;
-          if (Math.abs(y - part.transform[5]) > 2) line += "\n";
-          y = part.transform[5];
-          line += part.str + (part.hasEOL ? "\n" : " ");
-        }
-        for (const raw of line.split("\n")) {
-          const row = raw.trim().replace(/\s+/g," ");
-          const date = /\bCollected\s+(\d{4}-\d{2}-\d{2})\s*(?:$|\d+-\d$)/i.exec(row)?.[1] || "";
-          const other = Object.keys(importTests).find(test=>row.toLowerCase().startsWith(test.toLowerCase()+" "));
-          if (other) {
-            const [code,unit] = importTests[other];
-            const parts = row.slice(other.length+1).split(" ");
-            if (/^\d+(?:\.\d+)?$/.test(parts[0]) && parts[1]===unit && (!parts[2] || (date && parts[2]==="Collected" && (!parts[4] || parts[4]===code)))) {
-              found.push({test:other, value:parts[0], unit, date, source:"Page "+n+" · "+row});
-              if (found.length>100) throw new Error("size");
-            }
-            continue;
-          }
-          const match = /^(HDL|LDL)(?:[- ](?:C|cholesterol))?(?:[, ]+(?:calculated|calc|direct))?\s*:?\s+(\d+(?:\.\d+)?)\s*(?:[HL] )?(mg|mmol)\s*\/\s*(?:dl|l)\b/i.exec(row);
-          if (!match || !/\b(?:mg\s*\/\s*dl|mmol\s*\/\s*l)\b/i.test(match[0])) continue;
-          found.push({ date, test:match[1].toUpperCase(), value:match[2],
-            unit:match[3].toLowerCase()==="mg" ? "mg/dL" : "mmol/L", source:"Page " + n + " · " + row });
-          if (found.length > 100) throw new Error("size");
+        const lines = reportLines(text.items);
+        const pageRows = lines.map(parts=>parts.map(p=>p.str.trim()).join(" ").replace(/\s+/g," "));
+        const dates = new Set(pageRows.flatMap(line=>[...line.matchAll(/\b(?:collected|collection date)\s*:?\s*(\d{4}-\d{2}-\d{2})\b/gi)].map(m=>m[1])));
+        const pageDate = dates.size===1 && pageRows.some(line=>/^(?:collected|collection date|specimen collected)\s*:?\s*\d{4}-\d{2}-\d{2}/i.test(line)) ? [...dates][0] : "";
+        let columns = null;
+        for (const [index,parts] of lines.entries()) {
+          const header = tableColumns(parts);
+          if (header) { columns=header; continue; }
+          const raw = pageRows[index];
+          if (raw.length>600) continue;
+          const row = suggestLab(raw,parts,columns,pageDate);
+          if (!row) continue;
+          const code = /\b(?:LOINC\s*:?\s*|Collected\s+\d{4}-\d{2}-\d{2}\s+)(\d{1,8}-\d)$/i.exec(raw)?.[1];
+          found.push({...row,loinc:code || "",source:"Page "+n+" · "+raw});
+          if (found.length>300) throw new Error("Too many rows");
         }
       }
       return found;
@@ -772,7 +807,7 @@
     // Compare test, calendar date, number and unit to avoid re-importing the same reading.
     function fingerprint(item) {
       const q = quantity(item);
-      return JSON.stringify([labKey(item),dateOf(item).split("T")[0],item.valueQuantity?.value,item.valueQuantity?.comparator,q?.unit]);
+      return JSON.stringify([labKey(item),dateOf(item).split("T")[0],item.valueQuantity?.value,item.valueQuantity?.comparator,q?.unit,item.valueString]);
     }
     // Display the combined history and allow removal of self-reported readings only.
     function refresh() {
@@ -797,22 +832,10 @@
       byId("checked").checked = false;
       byId("checked").disabled = byId("confirm-box").hidden = !drafts.children.length;
     }
-    // Show the extracted line beside editable fields. Leave unknown dates and clinician names blank.
+    // Show each original line with editable fields. Keep unknown dates and clinician names blank.
     function draft(row = {}) {
       const box = byId("draft").content.firstElementChild.cloneNode(true);
       box.querySelector("p").textContent = row.source || "Enter an exact reading from your report.";
-      const test = box.querySelector("[name=test]"), unit = box.querySelector("[name=unit]");
-      for (const name of Object.keys(importTests)) test.add(new Option(name,name));
-      // Offer only units supported by the selected test.
-      function setUnits() {
-        const entry = importTests[test.value];
-        unit.replaceChildren(new Option("Choose unit",""));
-        for (const u of entry ? [entry[1]] : ["mg/dL","mmol/L"]) unit.add(new Option(u,u));
-        if (entry) unit.value = entry[1];
-      }
-      test.value = row.test || "";
-      test.onchange = setUnits;
-      setUnits();
       for (const field of box.querySelectorAll("[name]")) field.value = row[field.name] || "";
       box.querySelector("[name=date]").max = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
       box.querySelector("button").onclick = function skip() { box.remove(); resetCheck(); };
@@ -836,8 +859,8 @@
       try {
         const rows = await readReport(report);
         for (const row of rows) draft(row);
-        info.textContent = rows.length ? "Check every suggestion against the original. Skip reference ranges and previous values." :
-          "No supported lab rows found. For scans, enter readings manually.";
+        info.textContent = rows.length ? "Review all suggestions. Skip incorrect rows and add anything missed." :
+          "No clear rows found. Enter any test manually.";
       } catch {
         info.textContent = "Couldn’t read this PDF. Try a smaller, unlocked text PDF or enter results manually.";
       } finally { file.disabled = byId("manual").disabled = false; }
@@ -851,11 +874,14 @@
       for (const box of drafts.children) {
         const fields = {};
         for (const input of box.querySelectorAll("[name]")) fields[input.name] = input.value;
-        const entry = importTests[fields.test];
-        const code = entry ? {text:fields.test,coding:[{system:"http://loinc.org",code:entry[0]}]} :
-          measurementCode(codes[fields.test.toLowerCase()]);
-        const item = { code, effectiveDateTime:fields.date,
-          valueQuantity:{ value:Number(fields.value), unit:fields.unit }, doctor:fields.doctor.trim() };
+        const code = {text:fields.test.trim()};
+        if (fields.loinc) code.coding = [{system:"http://loinc.org",code:fields.loinc}];
+        const item = {code, effectiveDateTime:fields.date, doctor:fields.doctor.trim(), patientEntry:true};
+        const result = fields.value.trim(), unit = fields.unit.trim();
+        const quantity = numericResult(result);
+        if (quantity) item.valueQuantity = {...quantity,unit};
+        else item.valueString = [result,unit].filter(Boolean).join(" ");
+        if (fields.range.trim()) item.referenceRange = [{text:fields.range.trim()}];
         const id = fingerprint(item);
         if (known.has(id)) continue;
         known.add(id);
@@ -865,7 +891,7 @@
       const skipped = drafts.children.length - added;
       drafts.replaceChildren();
       resetCheck();
-      byId("pdf-status").textContent = byId("test").value = "";
+      byId("pdf-status").textContent = byId("lab-find").value = byId("test").value = "";
       byId("importer").open = false;
       persist("Results added: " + added + ". Duplicates skipped: " + skipped + ".");
     };
@@ -879,7 +905,7 @@
     if (previous.length !== 1) return "Multiple results on the previous date. Compare manually.";
     const prior = previous[0], a = item.valueQuantity, b = prior.valueQuantity;
     const unit = quantity(item)?.unit;
-    if (!unit || unit !== quantity(prior)?.unit ||
+    if ((!unit && !item.patientEntry) || unit !== quantity(prior)?.unit ||
         a.comparator || b.comparator) return "No direct comparison. Check values and units.";
     const delta = Number((a.value - b.value).toPrecision(12));
     const direction = delta === 0 ? "Unchanged" :
@@ -899,7 +925,7 @@
       const last = points.at(-1);
       const caption = element("figcaption",name);
       const summary = element("p","");
-      const unit = quantity(last.item).unit;
+      const unit = quantity(last.item).unit || "";
       const dates = new Map();
       for (const point of points) {
         if (!dates.has(point.date)) dates.set(point.date,[]);
@@ -1074,7 +1100,7 @@
           visits.set(date,readings);
           list.append(visit);
         }
-        if (labKey(item) && date.length === 10 && Number.isFinite(Date.parse(date)) && value?.unit && !item.valueQuantity.comparator) {
+        if (labKey(item) && date.length === 10 && Number.isFinite(Date.parse(date)) && value && (value.unit || item.patientEntry) && !item.valueQuantity.comparator) {
           const name = seriesKey(item);
           if (!series.has(name)) series.set(name,[]);
           series.get(name).push({ item,date,value:item.valueQuantity.value });
@@ -1102,7 +1128,7 @@
         list.querySelectorAll("article").length + " results" + (series.size > shown.size ? " · Choose a test to see its graph." : "") : "";
       byId("readings").hidden = !list.childElementCount;
       byId("readings").open = !series.size || !!select.value || !!search.value || list.querySelectorAll("article").length <= 12;
-      if (!series.size && list.childElementCount) byId("charts").append(element("p","See results below. Graphs require a test code, date, exact value and unit."));
+      if (!series.size && list.childElementCount) byId("charts").append(element("p","See results below. Graphs require dated, comparable numbers. Text and inequalities appear below."));
       byId("lab-status").textContent = list.childElementCount ? "" : "No matching laboratory results.";
     }
     select.onchange = renderLabs;
