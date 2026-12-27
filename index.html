@@ -277,7 +277,7 @@
         <button class="secondary" id="print">Print results</button>
       </div>
       <details id="importer" hidden>
-        <summary>Add HDL or LDL from a PDF</summary>
+        <summary>Add lab results from a PDF</summary>
         <p>Use a sample report only. This browser reads up to 20 pages (10 MB). The PDF stays on this device.</p>
         <p>Confirmed results appear in this tab and printed timelines until you sign out or close the tab. They won’t change your provider’s record, recent results or QR link.</p>
         <label>Choose a PDF<input id="pdf" type="file" accept=".pdf,application/pdf"></label>
@@ -684,6 +684,41 @@
   }
 
   // Read selectable text a page at a time. Only suggest simple cholesterol rows with explicit units.
+  const importTests = {
+    "Ferritin": [
+        "2276-4",
+        "ng/mL"
+    ],
+    "Hemoglobin": [
+        "718-7",
+        "g/dL"
+    ],
+    "Vitamin B12": [
+        "2132-9",
+        "pg/mL"
+    ],
+    "TSH": [
+        "3016-3",
+        "mIU/L"
+    ],
+    "HbA1c": [
+        "4548-4",
+        "%"
+    ],
+    "ALT": [
+        "1742-6",
+        "U/L"
+    ],
+    "Sodium": [
+        "2951-2",
+        "mmol/L"
+    ],
+    "Potassium": [
+        "2823-3",
+        "mmol/L"
+    ]
+};
+  // Read numeric lab rows locally and suggest only explicit collection dates.
   async function readReport(file) {
     if (file.size > 10000000) throw new Error("size");
     const pdf = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs");
@@ -705,9 +740,20 @@
         }
         for (const raw of line.split("\n")) {
           const row = raw.trim().replace(/\s+/g," ");
+          const date = /\bCollected\s+(\d{4}-\d{2}-\d{2})\s*(?:$|\d+-\d$)/i.exec(row)?.[1] || "";
+          const other = Object.keys(importTests).find(test=>row.toLowerCase().startsWith(test.toLowerCase()+" "));
+          if (other) {
+            const [code,unit] = importTests[other];
+            const parts = row.slice(other.length+1).split(" ");
+            if (/^\d+(?:\.\d+)?$/.test(parts[0]) && parts[1]===unit && (!parts[2] || (date && parts[2]==="Collected" && (!parts[4] || parts[4]===code)))) {
+              found.push({test:other, value:parts[0], unit, date, source:"Page "+n+" · "+row});
+              if (found.length>100) throw new Error("size");
+            }
+            continue;
+          }
           const match = /^(HDL|LDL)(?:[- ](?:C|cholesterol))?(?:[, ]+(?:calculated|calc|direct))?\s*:?\s+(\d+(?:\.\d+)?)\s*(?:[HL] )?(mg|mmol)\s*\/\s*(?:dl|l)\b/i.exec(row);
           if (!match || !/\b(?:mg\s*\/\s*dl|mmol\s*\/\s*l)\b/i.test(match[0])) continue;
-          found.push({ test:match[1].toUpperCase(), value:match[2],
+          found.push({ date, test:match[1].toUpperCase(), value:match[2],
             unit:match[3].toLowerCase()==="mg" ? "mg/dL" : "mmol/L", source:"Page " + n + " · " + row });
           if (found.length > 100) throw new Error("size");
         }
@@ -755,6 +801,18 @@
     function draft(row = {}) {
       const box = byId("draft").content.firstElementChild.cloneNode(true);
       box.querySelector("p").textContent = row.source || "Enter an exact reading from your report.";
+      const test = box.querySelector("[name=test]"), unit = box.querySelector("[name=unit]");
+      for (const name of Object.keys(importTests)) test.add(new Option(name,name));
+      // Offer only units supported by the selected test.
+      function setUnits() {
+        const entry = importTests[test.value];
+        unit.replaceChildren(new Option("Choose unit",""));
+        for (const u of entry ? [entry[1]] : ["mg/dL","mmol/L"]) unit.add(new Option(u,u));
+        if (entry) unit.value = entry[1];
+      }
+      test.value = row.test || "";
+      test.onchange = setUnits;
+      setUnits();
       for (const field of box.querySelectorAll("[name]")) field.value = row[field.name] || "";
       box.querySelector("[name=date]").max = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
       box.querySelector("button").onclick = function skip() { box.remove(); resetCheck(); };
@@ -779,7 +837,7 @@
         const rows = await readReport(report);
         for (const row of rows) draft(row);
         info.textContent = rows.length ? "Check every suggestion against the original. Skip reference ranges and previous values." :
-          "No supported HDL or LDL rows found. For scans, enter readings manually.";
+          "No supported lab rows found. For scans, enter readings manually.";
       } catch {
         info.textContent = "Couldn’t read this PDF. Try a smaller, unlocked text PDF or enter results manually.";
       } finally { file.disabled = byId("manual").disabled = false; }
@@ -793,7 +851,10 @@
       for (const box of drafts.children) {
         const fields = {};
         for (const input of box.querySelectorAll("[name]")) fields[input.name] = input.value;
-        const item = { code:measurementCode(codes[fields.test.toLowerCase()]), effectiveDateTime:fields.date,
+        const entry = importTests[fields.test];
+        const code = entry ? {text:fields.test,coding:[{system:"http://loinc.org",code:entry[0]}]} :
+          measurementCode(codes[fields.test.toLowerCase()]);
+        const item = { code, effectiveDateTime:fields.date,
           valueQuantity:{ value:Number(fields.value), unit:fields.unit }, doctor:fields.doctor.trim() };
         const id = fingerprint(item);
         if (known.has(id)) continue;
