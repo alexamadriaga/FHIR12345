@@ -141,13 +141,21 @@
   </main>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
-    // Start with defaults. Apply the selected profile only after review.
+    // LAUNCH OPTIONS: settings for the SMART Health IT sandbox simulator, in the order it expects.
+    // They describe how the simulated server should behave. A real health system wouldn't need them.
+    // Start with defaults. authorize() fills in the selected patient only after the access review.
     var launchOptions = [
-      3, "", "", "AUTO",
-      0, 0, 0,
-      "", "", "", "", "", "", "",
-      0, 1, ""
+      3,       // [0] Launch type. 3 = patient standalone: the patient opens this app directly, not from an EHR.
+      "",      // [1] Patient ID. Filled in by authorize().
+      "",      // [2] Provider ID. Not used in a patient app.
+      "AUTO",  // [3] Encounter. The sandbox chooses.
+      0,       // [4] Skip the sandbox login page. authorize() sets this to 1.
+      0,       // [5] Skip the sandbox approval page. authorize() sets this to 1 after our own review screen.
+      0,       // [6] Simulate an EHR window. 0 = no.
+      "", "", "", "", "", "", "",  // [7-13] Optional scope, redirect, client and error tests. Not used.
+      0,       // [14] Client type. 0 = public: browser code can't keep a secret, so there is no client secret.
+      1,       // [15] PKCE. 1 = auto: the sandbox checks the PKCE proof that the library sends.
+      ""       // [16] Use the sandbox's default FHIR server.
     ];
 
     const form = document.getElementById("picker");
@@ -175,14 +183,26 @@
       launchOptions[1] = id;
       launchOptions[4] = 1;
       launchOptions[5] = 1;
+      // SANDBOX ISSUER: the FHIR server base URL. The options are encoded into the middle of the address.
+      // The library reads this server's SMART configuration to find where to authorize and get a token.
       const sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
         + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
         + "/fhir";
       try {
+        // START AUTHORIZATION: sends the browser to the authorization server.
+        // The server sends it back to index.html with a one-time authorization code.
         await FHIR.oauth2.authorize({
+          // CLIENT ID: the public name of this app, given when an app is registered. It is not a password.
           clientId: "my_web_app",
+          // SCOPES: what the app asks to do. The server may grant less.
+          //   launch/patient            tell the app which patient is in context
+          //   openid fhirUser           identify the signed-in user
+          //   patient/Patient.read      read this patient's details
+          //   patient/Observation.read  read this patient's measurements and labs
           scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
+          // REDIRECT URI: where the browser returns. A real server accepts only the address registered for the app.
           redirectUri: "index.html",
+          // ISS: the FHIR server this app wants to read from.
           iss: sandboxIss
         });
       } catch { signInError(); }
