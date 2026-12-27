@@ -169,6 +169,8 @@
       h1 em { font-size:.88rem }
       #sign-out { margin-left:auto }
     }
+    .limits { margin:0 0 1.4rem; padding:.9rem 1rem; background:#fff8e8; border-left:3px solid #d7ad5b; border-radius:.7rem }
+    .limits p + p { margin-top:.5rem }
     #lab-find { display:block; margin-top:.25rem; width:100% }
     #timeline>.tools label { min-width:0; flex-basis:13rem }
     #coverage:not(:empty) { background:#fff2d6; padding:.8rem; border-radius:.7rem }
@@ -256,6 +258,10 @@
         <div><dt>Age</dt><dd id="age"></dd></div>
       </dl>
     </section>
+    <aside class="limits" aria-label="About this data">
+      <p><strong>Fictional test data. Not for medical decisions.</strong> “Not recorded” means no usable value was returned. It doesn’t mean a result is normal or a test was never done.</p>
+      <p>This app reads only personal details and observations. It doesn’t load allergies, conditions or prescriptions from the record, so their absence here doesn’t mean there are none.</p>
+    </aside>
     <section class="metrics">
       <h2 id="recent">Recent results</h2>
       <p role="status" id="message">Loading results…</p>
@@ -423,7 +429,10 @@
 <script>
   const codes = { weight:"29463-7", bmi:"39156-5", height:"8302-2", pressure:"85354-9", systolic:"8480-6",
     diastolic:"8462-4", hdl:"2085-9", ldl:"13457-7" };
+  // Other LOINC codes for the same measurement. Most sandbox patients use the blood pressure and LDL codes below.
+  const aliases = { "3141-9":codes.weight, "55284-4":codes.pressure, "18262-6":codes.ldl };
   const missing = "Not recorded";
+  const unavailable = "Could not be loaded";
 
   // Find the element by its HTML id so each value appears beside its label.
   function byId(id) {
@@ -466,9 +475,9 @@
   // Read code.coding on a result or panel component to identify its row.
   function loinc(item) {
     for (const coding of item.code?.coding || []) {
-      if ((!coding.system || coding.system === "http://loinc.org") && coding.code === "3141-9") return codes.weight;
-      if ((!coding.system || coding.system === "http://loinc.org") &&
-          Object.values(codes).includes(coding.code)) return coding.code;
+      if (coding.system && coding.system !== "http://loinc.org") continue;
+      if (Object.hasOwn(aliases, coding.code)) return aliases[coding.code];
+      if (Object.values(codes).includes(coding.code)) return coding.code;
     }
   }
 
@@ -676,10 +685,11 @@
     return [{ number:a.number + "/" + b.number, unit:a.unit }, panel || high];
   }
 
-  // Show a reading with its original calendar date, or a visible missing-value label.
-  function row(id, value, item) {
+  // Show a reading with its original calendar date. With no reading, say whether the record
+  // had no value or the request failed, so a failed search never looks like an empty record.
+  function row(id, value, item, empty = missing) {
     const cell = byId(id);
-    cell.textContent = value ? (value.number + " " + value.unit).trim() : missing;
+    cell.textContent = value ? (value.number + " " + value.unit).trim() : item ? missing : empty;
     if (dateOf(item)) {
       const date = document.createElement("small");
       date.textContent = dateOf(item).split("T")[0];
@@ -1502,7 +1512,7 @@
   }
 
   // Prefer recorded BMI. Only estimate from exact, same-day height and weight in recognized units.
-  function showBMI(latest) {
+  function showBMI(latest, empty) {
     const recorded = latest.get(codes.bmi);
     if (recorded) {
       const value = quantity(recorded);
@@ -1522,7 +1532,7 @@
         return;
       }
     }
-    byId("bmi").parentElement.hidden = true;
+    row("bmi", null, null, empty);
   }
 
   // Plot dated weight quantities, keeping units separate and skipping repeated same-day values.
@@ -1556,7 +1566,10 @@
   async function results(client) {
     const id = client.patient.id;
     if (!id) throw new Error("Missing patient context");
-    const query = new URLSearchParams({ patient:id, code:[...Object.values(codes),"3141-9"].join(",") });
+    // FHIR SEARCHES: both use the patient ID that came with the access token.
+    // The first asks for the dashboard measurements by LOINC code. The second asks for all laboratory results.
+    // pageLimit:0 follows every page. allSettled keeps one result if the other request fails.
+    const query = new URLSearchParams({ patient:id, code:[...Object.values(codes),...Object.keys(aliases)].join(",") });
     const labQuery = new URLSearchParams({patient:id,category:"laboratory"});
     const [summary, history] = await Promise.allSettled([
       client.request("Observation?" + query, {flat:true,pageLimit:0}),
@@ -1610,16 +1623,19 @@
       unique.push(lab);
     }
 
-    byId("message").textContent = latest.size ? "" : unique.length ? "See your laboratory results below." : "This sandbox patient has no matching observations.";
+    const failed = summary.status === "rejected";
+    const empty = failed ? unavailable : missing;
+    byId("message").textContent = latest.size ? "" : unique.length ? "See your laboratory results below." :
+      failed || history.status === "rejected" ? "Some results could not be loaded. This doesn’t mean the record is empty. Please try again later." :
+      "This sandbox patient has no matching observations.";
     if (!latest.size) return { latest, labs:unique };
     weightTrend(weights);
-    showBMI(latest);
+    showBMI(latest, empty);
     for (const key of ["height","weight","hdl","ldl"]) {
       const item = latest.get(codes[key]);
-      if (!quantity(item) && key !== "height") byId(key).parentElement.hidden = true;
-      else row(key, quantity(item), item);
+      row(key, quantity(item), item, empty);
     }
-    row("pressure", ...bloodPressure(latest));
+    row("pressure", ...bloodPressure(latest), empty);
     byId("results").hidden = false;
     return { latest, labs:unique };
   }
@@ -1639,7 +1655,7 @@
       if (!bp && !quantity(item)) continue;
       const resource = {
         resourceType:"Observation", status:item.status, subject:{ reference:fullUrl },
-        code:measurementCode(code), effectiveDateTime:item.effectiveDateTime, issued:item.issued
+        code:measurementCode(code, item), effectiveDateTime:item.effectiveDateTime, issued:item.issued
       };
       if (code === codes.pressure) {
         resource.component = [];
@@ -1655,11 +1671,12 @@
     return { resourceType:"Bundle", type:"collection", entry };
   }
 
-  // Label each shared LOINC code so the clinician can identify the result.
-  function measurementCode(code) {
+  // Label each shared LOINC code so the clinician can identify the result. Keep the code from the source record.
+  function measurementCode(code, item) {
     const labels = { "8302-2":"Height", "85354-9":"Blood pressure", "8480-6":"Systolic",
       "8462-4":"Diastolic", "2085-9":"HDL", "13457-7":"LDL" };
-    return { coding:[{ system:"http://loinc.org", code }], text:labels[code] };
+    const source = item?.code?.coding?.find(coding => coding.system === "http://loinc.org" && loinc({ code:{ coding:[coding] } }) === code);
+    return { coding:[{ system:"http://loinc.org", code:source?.code || code }], text:labels[code] };
   }
 
   // Keep only the numeric reading, comparison sign and unit fields from valueQuantity.
@@ -1698,7 +1715,8 @@
     return { passcode:year, hint:"No OHIP number is listed. Use the sample patient’s four-digit birth year." };
   }
 
-  // Encrypt the snapshot locally and upload only ciphertext. Put the key in the viewer URL fragment.
+  // SMART HEALTH LINK: encrypt the snapshot locally and upload only ciphertext, with a passcode and 24-hour expiry.
+  // Put the key in the viewer URL fragment, so the QR code carries it and the storage server never receives it.
   async function createLink(bundle, passcode) {
     if (!/^\d{4}$/.test(passcode)) throw new Error("Missing passcode");
     const jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
@@ -1891,9 +1909,13 @@
     try {
       const selected = params.size===1 && /^(?:[1-9]|1[0-9]|20)$/.test(params.get("sample")) ? params.get("sample") : null;
       sampleMenu(selected);
+      // COMPLETE AUTHORIZATION: ready() checks the returned state, exchanges the authorization code
+      // and PKCE proof for an access token, and returns a client that knows the server, token and patient.
+      // Local demo patients use sampleClient() instead and skip SMART.
       client = selected ? sampleClient(selected) : await FHIR.oauth2.ready();
       byId("sign-out").hidden = false;
       status.textContent = "Loading your details…";
+      // FIRST FHIR REQUEST: GET Patient/{id}. The client adds the access token to the request.
       patient = await client.patient.read();
       byId("name").textContent = patientName(patient);
       byId("gender").textContent = patient.gender || missing;
