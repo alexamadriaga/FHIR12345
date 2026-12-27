@@ -194,6 +194,12 @@
     .range-note { background:#edf5f6; padding:.65rem .85rem; border-radius:.55rem; margin:.65rem 0; color:#25464a }
     .range-note a { padding:0 }
     @media print { .plots svg { print-color-adjust:exact } }
+    #missed { max-height:18rem; overflow:auto }
+    #missed div { padding:.45rem; border-top:1px solid #ccdad4 }
+    #missed button { margin-right:.65rem }
+    #only-pdf { width:1.15rem; height:1.15rem; accent-color:#00665f }
+    #readings { scroll-margin-top:1rem }
+    #charts:has(figure:nth-child(3)) { grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)) }
   </style>
 </head>
 <body>
@@ -282,7 +288,17 @@
         <p>Confirmed results appear in this tab and printed timelines until you sign out or close the tab. They won’t change your provider’s record, recent results or QR link.</p>
         <label>Choose a PDF<input id="pdf" type="file" accept=".pdf,application/pdf"></label>
         <p id="pdf-status" role="status"></p>
+        <details id="unmatched" hidden>
+          <summary>Review unrecognized lines</summary>
+          <p>Use “Add” for any missed result. Ignore headings and other report text.</p>
+          <div id="missed"></div>
+        </details>
         <form id="review">
+          <div class="tools" id="bulk" hidden>
+            <label>Shared collection date<input id="common-day" type="date"></label>
+            <button class="secondary" id="apply-date" type="button">Fill blank dates</button>
+          </div>
+          <p id="draft-count" role="status"></p>
           <div id="drafts"></div>
           <button class="secondary" type="button" id="manual">Add any test manually</button>
           <div id="confirm-box" hidden>
@@ -309,6 +325,10 @@
       </template>
       <p id="import-status" role="status"></p>
       <p id="lab-status" role="status">Loading lab history…</p>
+      <div class="tools" id="source-tools" hidden>
+        <label><input id="only-pdf" type="checkbox"> Only results from PDFs</label>
+        <a href="#readings">Jump to dated results</a>
+      </div>
       <p id="lab-count" role="status"></p>
       <details class="guide"><summary>How to read the graphs</summary>Read left to right, oldest to newest. Hollow dots are patient entries. Dashed lines indicate multiple readings on the same date. Select a point for details.</details>
       <div id="charts" class="plots"></div>
@@ -717,13 +737,42 @@
   function tableColumns(parts) {
     const columns = parts.map(part=>({x:part.transform[4],label:part.str.trim().toLowerCase()}));
     for (const col of columns) {
-      if (/^(test( name)?|component|analyte|investigation|analysis|exam)$/.test(col.label)) col.field="test";
+      if (/^(test( name)?|lab test|test description|parameter|component|analyte|investigation|analysis|exam)$/.test(col.label)) col.field="test";
       if (/^(current )?(result|results|value)$/.test(col.label)) col.field="value";
       if (/^units?$/.test(col.label)) col.field="unit";
-      if (/^collection date$/.test(col.label)) col.field="date";
+      if (/^\d{4}[-/]\d{2}[-/]\d{2}$/.test(col.label)) col.date = col.label.replaceAll("/","-");
+      if (/^(collection date|collected|date collected|specimen date)$/.test(col.label)) col.field="date";
       if (/^(reference range|reference interval|normal range)$/.test(col.label)) col.field="range";
     }
-    return columns.some(c=>c.field==="test") && columns.some(c=>c.field==="value") ? columns : null;
+    return columns.some(c=>c.field==="test") && columns.some(c=>c.field==="value" || c.date) ? columns : null;
+  }
+
+  // Unpivot a table with collection dates across its header into one editable result per filled cell.
+  function datedCells(parts, columns) {
+    const cells = new Map();
+    for (const part of parts) {
+      const column = columns.filter(c=>c.x<=part.transform[4]+4).at(-1);
+      if (column) cells.set(column,((cells.get(column)||"")+" "+part.str).trim());
+    }
+    const shared = {};
+    for (const [col,text] of cells) if (col.field) shared[col.field] = text;
+    if (!shared.test) return [];
+    const rows = [];
+    for (const [col,text] of cells) {
+      if (!col.date || /^(?:[-–—]+|n\/a)$/i.test(text)) continue;
+      rows.push({...shared,date:col.date,value:text});
+    }
+    return rows;
+  }
+
+  // Separate a number and its unit when both are printed in one result column.
+  function splitReading(row) {
+    const match = /^([<>≤≥]?[=]?\s*[+−-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([^\s]+)$/.exec(row.value);
+    if (match && !row.unit && /^(?:[a-zA-Zµμ%°/]|10[\^*])/.test(match[2]) && !/^[HL]$/.test(match[2]) && !numericResult(row.value)) {
+      row.value = match[1];
+      row.unit = match[2];
+    }
+    return row;
   }
 
   // Suggest fields from a row without a test-name dictionary. Keep the original line visible for review.
@@ -769,7 +818,7 @@
     const pdf = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.min.mjs");
     pdf.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/pdf.worker.min.mjs";
     const task = pdf.getDocument({ data:await file.arrayBuffer(), isEvalSupported:false, useWorkerFetch:false });
-    const found = [];
+    const found = [], missed = [];
     try {
       const doc = await task.promise;
       if (doc.numPages > 20) throw new Error("size");
@@ -785,15 +834,19 @@
           const header = tableColumns(parts);
           if (header) { columns=header; continue; }
           const raw = pageRows[index];
-          if (raw.length>600) continue;
-          const row = suggestLab(raw,parts,columns,pageDate);
-          if (!row) continue;
+          const source = "Page "+n+" · "+raw;
+          const suggestions = columns?.some(c=>c.date) ? datedCells(parts,columns) :
+            raw.length<=600 ? [suggestLab(raw,parts,columns,pageDate)].filter(Boolean) : [];
+          if (!suggestions.length) {
+            missed.push({source,date:pageDate});
+            continue;
+          }
           const code = /\b(?:LOINC\s*:?\s*|Collected\s+\d{4}-\d{2}-\d{2}\s+)(\d{1,8}-\d)$/i.exec(raw)?.[1];
-          found.push({...row,loinc:code || "",source:"Page "+n+" · "+raw});
+          for (const row of suggestions) found.push({...splitReading(row),loinc:code || "",source});
           if (found.length>300) throw new Error("Too many rows");
         }
       }
-      return found;
+      return {found,missed};
     } finally { await task.destroy(); }
   }
 
@@ -829,12 +882,15 @@
     }
     // Require fresh confirmation after any edit.
     function resetCheck() {
+      byId("draft-count").textContent = drafts.children.length ? drafts.children.length + " results to review" : "";
+      byId("bulk").hidden = drafts.children.length < 2;
       byId("checked").checked = false;
       byId("checked").disabled = byId("confirm-box").hidden = !drafts.children.length;
     }
     // Show each original line with editable fields. Keep unknown dates and clinician names blank.
     function draft(row = {}) {
       const box = byId("draft").content.firstElementChild.cloneNode(true);
+      box.dataset.pdf = row.source ? "yes" : "no";
       box.querySelector("p").textContent = row.source || "Enter an exact reading from your report.";
       for (const field of box.querySelectorAll("[name]")) field.value = row[field.name] || "";
       box.querySelector("[name=date]").max = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
@@ -844,21 +900,49 @@
     }
     drafts.oninput = resetCheck;
     byId("manual").onclick = () => draft();
-    // Read the chosen file locally and offer manual entry for scans or unsupported formats.
+    // Apply a confirmed date only to rows without dates. Keep separate visits intact.
+    byId("apply-date").onclick = function fillDates() {
+      const date = byId("common-day").value;
+      if (!date) { byId("common-day").focus(); return; }
+      for (const field of drafts.querySelectorAll("[name=date]")) if (!field.value) field.value = date;
+      resetCheck();
+    };
+    // Use the same review flow for the file picker and previously attached medical reports.
     file.onchange = async function scan() {
       const report = file.files[0];
-      if (!report) return;
+      if (report) await scanReport(report);
+    };
+    byId("importer").onreport = scanReport;
+    // Keep each unmatched line available for correction until the patient saves or replaces the report.
+    async function scanReport(report) {
+      if (file.disabled) return;
       file.value = "";
       if (drafts.children.length && !confirm("Replace unsaved results with this report?")) return;
       drafts.replaceChildren();
       resetCheck();
       status.textContent = "";
       const info = byId("pdf-status");
+      byId("missed").replaceChildren();
+      byId("unmatched").hidden = true;
+      byId("common-day").value = "";
       info.textContent = "Reading report…";
       file.disabled = byId("manual").disabled = true;
       try {
-        const rows = await readReport(report);
+        const {found:rows,missed} = await readReport(report);
         for (const row of rows) draft(row);
+        byId("unmatched").hidden = !missed.length;
+        byId("unmatched").querySelector("summary").textContent = "Review other report lines ("+missed.length+")";
+        for (const row of missed) {
+          const line = document.createElement("div"), add = element("button","Add");
+          add.type = "button";
+          // Turn a missed source line into a draft without guessing its value.
+          add.onclick = function reviewMissed() {
+            draft(row);
+            drafts.lastElementChild.querySelector("[name=test]").focus();
+          };
+          line.append(add,document.createTextNode(row.source));
+          byId("missed").append(line);
+        }
         info.textContent = rows.length ? "Review all suggestions. Skip incorrect rows and add anything missed." :
           "No clear rows found. Enter any test manually.";
       } catch {
@@ -876,7 +960,7 @@
         for (const input of box.querySelectorAll("[name]")) fields[input.name] = input.value;
         const code = {text:fields.test.trim()};
         if (fields.loinc) code.coding = [{system:"http://loinc.org",code:fields.loinc}];
-        const item = {code, effectiveDateTime:fields.date, doctor:fields.doctor.trim(), patientEntry:true};
+        const item = {code, effectiveDateTime:fields.date, doctor:fields.doctor.trim(), patientEntry:true, fromPdf:box.dataset.pdf==="yes"};
         const result = fields.value.trim(), unit = fields.unit.trim();
         const quantity = numericResult(result);
         if (quantity) item.valueQuantity = {...quantity,unit};
@@ -889,11 +973,15 @@
         added++;
       }
       const skipped = drafts.children.length - added;
+      byId("only-pdf").checked = false;
+      byId("unmatched").hidden = true;
+      byId("missed").replaceChildren();
       drafts.replaceChildren();
       resetCheck();
       byId("pdf-status").textContent = byId("lab-find").value = byId("test").value = "";
       byId("importer").open = false;
       persist("Results added: " + added + ". Duplicates skipped: " + skipped + ".");
+      status.scrollIntoView({block:"center"});
     };
     byId("importer").hidden = false;
     refresh();
@@ -1050,6 +1138,16 @@
   function timeline(labs, local, remove) {
     labs.sort((a,b) => (dateOf(a).split("T")[0] || "z").localeCompare(dateOf(b).split("T")[0] || "z"));
     const select = byId("test"), search = byId("lab-find");
+    const source = byId("only-pdf");
+    byId("source-tools").hidden = !labs.some(item=>item.fromPdf);
+    if (byId("source-tools").hidden) source.checked = false;
+    const all = labs;
+    if (source.checked) labs = labs.filter(item=>item.fromPdf);
+    // Rebuild the test choices and comparisons for the selected source.
+    source.onchange = function filterSource() {
+      select.value = search.value = "";
+      timeline(all,local,remove);
+    };
     labs = labs.filter(reported);
     const previousSelection = select.value;
     const tests = new Map();
@@ -1121,13 +1219,12 @@
         }
         visits.get(date).append(line);
       }
-      // Limit the overview to two charts. Selecting a test displays its available unit groups.
-      const shown = select.value ? series : new Map([...series].sort((a,b)=>b[1].length-a[1].length).slice(0,2));
-      drawCharts(shown,local,changes);
-      byId("lab-count").textContent = list.childElementCount ?
-        list.querySelectorAll("article").length + " results" + (series.size > shown.size ? " · Choose a test to see its graph." : "") : "";
-      byId("readings").hidden = !list.childElementCount;
-      byId("readings").open = !series.size || !!select.value || !!search.value || list.querySelectorAll("article").length <= 12;
+      // Show every numeric series and keep all reviewed findings in the open chronological list.
+      drawCharts(series,local,changes);
+      const total = list.querySelectorAll("article").length;
+      byId("lab-count").textContent = total ? total+" results · "+visits.size+" dates · "+series.size+" graphs" : "";
+      byId("readings").hidden = !total;
+      byId("readings").open = !!total;
       if (!series.size && list.childElementCount) byId("charts").append(element("p","See results below. Graphs require dated, comparable numbers. Text and inequalities appear below."));
       byId("lab-status").textContent = list.childElementCount ? "" : "No matching laboratory results.";
     }
@@ -1136,7 +1233,8 @@
     // Return to the complete lab history after filtering.
     byId("reset-labs").onclick = function clearLabSearch() {
       select.value = search.value = "";
-      renderLabs();
+      if (source.checked) { source.checked = false; source.onchange(); }
+      else renderLabs();
     };
     // Include dated details when printing even if the graph is the only view open.
     byId("print").onclick = function printLabs() {
@@ -1192,6 +1290,18 @@
           download.href = record.url;
           download.download = record.file.name;
           row.append(download);
+          if (record.file.type === "application/pdf") {
+            const importButton = element("button","Review labs for timeline");
+            // Reuse the local attachment without uploading it again or saving results automatically.
+            importButton.onclick = function reviewAttachment() {
+              const importer = byId("importer");
+              if (!importer.onreport) { status.textContent="Wait for lab results to finish loading."; return; }
+              importer.open = true;
+              importer.scrollIntoView();
+              importer.onreport(record.file);
+            };
+            row.append(importButton);
+          }
         }
         const remove = element("button","Remove");
         remove.className = "secondary";
