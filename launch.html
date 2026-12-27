@@ -25,7 +25,7 @@
     select,input { background:white; border:1px solid #79988f; margin:.35rem 0; color:inherit }
     button { border:0; background:#00665f; color:white; font-weight:650; cursor:pointer; margin-top:.9rem }
     button:disabled { background:#dceae5; color:#425f56; cursor:default }
-    #original { background:none; color:#07584b; text-decoration:underline; padding:.5rem; margin-top:.4rem; font-weight:500 }
+    #reload { background:none; color:#07584b; text-decoration:underline; padding:.5rem; margin-top:.4rem; font-weight:500 }
     small { display:block; margin-bottom:.8rem; color:#48685f }
     :focus-visible { outline:3px solid #3262ab; outline-offset:3px }
     @media(max-width:42rem) { section { margin:1rem auto; padding:1rem 1rem 8rem } form { padding:1rem } }
@@ -71,7 +71,10 @@
         <select id="patient" required disabled><option value="">Choose a patient</option></select>
         <button id="continue" disabled>Review access →</button>
         <div id="notice" role="status"></div>
-        <button type="button" id="original">Use SMART’s original chooser</button>
+        <div id="recovery" hidden>
+          <button type="button" id="reload">Retry patient list</button>
+          <a href="./index.html#sample-form">Explore local demo patients</a>
+        </div>
       </form>
       <div id="review" hidden aria-labelledby="who">
         <small>Selected sample patient</small>
@@ -95,7 +98,7 @@
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script>
     // Patient standalone against the SMART Health IT R4 sandbox.
-    // The default simulation retains SMART’s original sign-in unless a demo patient is selected.
+    // Start with defaults. Apply the selected profile only after review.
     var launchOptions = [
       3, "", "", "AUTO",
       0, 0, 0,
@@ -110,7 +113,7 @@
     const submit = document.getElementById("continue");
     const patients = new Map();
 
-    // Show the original SMART login when a user prefers it or the public demo list is unavailable.
+    // Keep sign-in errors in the dashboard theme and offer a fresh attempt.
     function signInError() {
       document.querySelector("h1").textContent = "We couldn’t start sign-in";
       document.getElementById("message").textContent = "Check your connection and try again.";
@@ -118,17 +121,16 @@
       form.hidden = true;
     }
 
-    // Use SMART's demo-only simulation options after explicit approval. The hosted fallback keeps both SMART screens.
+    // Start the public sandbox simulation only after the patient approves the displayed profile.
     async function authorize(id) {
+      if (!id || !patients.has(id) || review.hidden) return;
       form.hidden = true;
       review.hidden = true;
       document.querySelector("h1").textContent = "Opening SMART…";
-      document.getElementById("message").textContent = id ? "Connecting to the selected sample record…" : "Review access in the SMART sandbox to continue.";
-      if (id && patients.has(id)) {
-        launchOptions[1] = id;
-        launchOptions[4] = 1;
-        launchOptions[5] = 1;
-      }
+      document.getElementById("message").textContent = "Connecting to the selected sample record…";
+      launchOptions[1] = id;
+      launchOptions[4] = 1;
+      launchOptions[5] = 1;
       const sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
         + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
         + "/fhir";
@@ -164,6 +166,10 @@
 
     // Request only Patient names and IDs from SMART's public synthetic R4 dataset, following its pages.
     async function loadPatients() {
+      document.getElementById("recovery").hidden = true;
+      document.getElementById("notice").textContent = "";
+      count.textContent = "Loading sample patients…";
+      submit.disabled = search.disabled = options.disabled = true;
       const base = "https://launch.smarthealthit.org/v/r4/fhir";
       let url = base + "/Patient?_elements=name&_count=1000";
       const seen = new Set();
@@ -187,9 +193,10 @@
         }
         if (!patients.size) throw new Error();
       } catch {
+        document.getElementById("recovery").hidden = false;
         document.getElementById("notice").textContent = patients.size ?
-          "Only part of the list loaded. Use SMART’s chooser for more names." :
-          "The sample list is unavailable. Use SMART’s chooser below.";
+          "Only part of the list loaded. Retry to see more names." :
+          "The sandbox list is unavailable. Try again or explore a local example.";
       }
       search.disabled = !patients.size;
       filterPatients();
@@ -209,6 +216,7 @@
       pending = options.value;
       document.getElementById("who").textContent = options.selectedOptions[0].textContent;
       heading.textContent = "Review access";
+      document.title = "Review access | FHIR Without Borders";
       message.textContent = "Allow FHIR Without Borders to read this sample record in the SMART sandbox?";
       form.hidden = true;
       review.hidden = false;
@@ -221,6 +229,7 @@
       review.hidden = true;
       form.hidden = false;
       heading.textContent = "Patient login";
+      document.title = "Sign in | FHIR Without Borders";
       message.textContent = "Access denied. Choose another sample patient or return home.";
       options.focus();
     };
@@ -231,7 +240,7 @@
       pending = null;
       authorize(selected);
     };
-    document.getElementById("original").onclick = () => authorize("");
+    document.getElementById("reload").onclick = loadPatients;
     if (!window.FHIR) signInError();
     else loadPatients();
   </script>
