@@ -186,6 +186,11 @@
       .welcome { grid-template-columns:1fr; margin-top:1.2rem }
       #signed-out h2 { max-width:none }
     }
+    #sample-form { margin:1.4rem 0; padding:1rem; background:#fff; border:1px solid #9ac6ba; border-radius:1rem }
+    #signed-out #sample-form { max-width:32rem }
+    .sample-actions { display:flex; gap:.6rem; margin:.6rem 0; flex-wrap:wrap }
+    #sample-picker { min-width:0; flex:1 1 15rem }
+    @media print { .sample-actions,#sample-help { display:none } }
   </style>
 </head>
 <body>
@@ -207,7 +212,14 @@
 <path d="M184 68q7-2 12 5 2-8 11-10m5-18q6 0 9 5 3-6 9-6" stroke="#24695f" stroke-width="2.5" fill="none"/></svg><h2>Welcome to your health record</h2>
     <p>Look up a lab result, track changes and bring your questions to your next visit.</p>
     <nav><a href="./launch.html">Sign in to explore →</a><a href="./health.html">Health check</a></nav>
-    <p class="sandbox">Demo access · Choose a sample patient at sign-in.</p>
+    <form id="sample-form" action="./index.html" method="get">
+      <label for="sample-picker" id="sample-label">Explore 20 fictional patients</label>
+      <div class="sample-actions">
+        <select name="sample" id="sample-picker" required><option value="">Choose a test case</option></select>
+        <button id="sample-open">Open sample</button>
+      </div>
+      <small id="sample-help">No sign-in needed. Sample records stay in this browser.</small>
+    </form>
     <div class="welcome">
       <article><strong>01 &nbsp; Explore your labs</strong><p>Search by test name or code and compare visits on a graph.</p></article>
       <article><strong>02 &nbsp; Prepare for care</strong><p>Organize medicines and questions with a caregiver in this tab.</p></article>
@@ -393,7 +405,11 @@
 
   // Clear the browser session before the link returns to the signed-out page.
   byId("sign-out").addEventListener("click", function signOut() {
-    sessionStorage.clear();
+    if (byId("sample-form").parentElement === byId("record").parentElement) {
+      for (let n=1;n<=examples.length;n++) {
+        for (const type of ["care","lab-import"]) sessionStorage.removeItem(JSON.stringify([type,"local:examples","demo-"+n]));
+      }
+    } else sessionStorage.clear();
   });
 
   // Read Patient.name, preferring a usable official name even without given names.
@@ -1436,13 +1452,112 @@
     };
   }
 
+  // Each fictional patient has a name, birth date, gender, height, weight history and a test scenario.
+  const examples = [
+    ["Maya Rivera","1988-05-12","female",165,[73,71,70,68],"Falling LDL","13457-7","LDL","mg/dL",[148,137,123,112]],
+    ["Elijah Park","1965-09-23","male",181,[83,84,85,87],"Rising glucose","14749-6","Glucose","mmol/L",[4.9,5.3,5.7,6.1]],
+    ["Jules Chen","1997-02-02","other",171,[63,64,63,64],"HDL only · no LDL","2085-9","HDL","mg/dL",[48,52,55,53]],
+    ["Nadia Okafor","1976-12-08","female",160,[81,80,79,77],"A1c follow-up","4548-4","Hemoglobin A1c","%",[7.4,7.1,6.8,6.6]],
+    ["Samir Patel","1951-07-19","male",174,[74,75,75,74],"Kidney function","14682-9","Creatinine","µmol/L",[83,85,89,86]],
+    ["Clara Brooks","1992-04-21","female",169,[61,62,62,63],"Ferritin trend","2276-4","Ferritin","ng/mL",[12,18,26,38]],
+    ["Noah Mensah","1982-10-15","male",188,[94,92,91,90],"Triglycerides","2571-8","Triglycerides","mg/dL",[182,156,169,139]],
+    ["Ines Laurent","1968-01-30","female",157,[56,57,57,56],"Thyroid monitoring","3016-3","TSH","mIU/L",[4.6,3.5,2.7,2.4]],
+    ["Theo Singh","1999-06-04","male",178,[75,75,75,75],"Stable sodium","2951-2","Sodium","mmol/L",[140,140,140,140]],
+    ["Robin Ellis","1985-08-16","other",167,[64,66,65,67],"Potassium variation","2823-3","Potassium","mmol/L",[4.1,4.6,3.9,4.4]],
+    ["Sofia Nguyen","1956-03-29","female",154,[59,58,56,55],"Hemoglobin","718-7","Hemoglobin","g/dL",[11.1,11.6,12,12.4]],
+    ["Dario Costa","1974-11-03","male",182,[92,91,90,88],"Platelet count","777-3","Platelets","10*9/L",[240,212,232,259]],
+    ["Zara Haddad","2001-09-17","female",172,[64,65,64,65],"White blood cells","6690-2","White blood cells","10*9/L",[8.2,6.7,7.9,6.4]],
+    ["Oscar Bennett","1948-02-14","male",176,[79,80,82,81],"Liver enzyme","1742-6","ALT","U/L",[48,42,35,32]],
+    ["Amara Silva","1990-07-01","female",163,[66,67,68,69],"Cholesterol monitoring","2093-3","Total cholesterol","mg/dL",[174,185,191,198]],
+    ["Kai Martin","1980-12-25","male",180,[84,83,82,81],"Weight and blood pressure only"],
+    ["Mina Hassan","1995-03-12","female",158,[58],"One visit","2085-9","HDL","mg/dL",[56]],
+    ["Daniel Kim","1961-04-26","male",173,[80,78,79,76],"Repeat test on one day","13457-7","LDL","mg/dL",[124,118,122,111]],
+    ["Ari James","1994-05-07","other",170,[68,69,70,71],"Qualitative result","94500-6","SARS-CoV-2 RNA","",["Not detected"]],
+    ["Lena Morris","1979-08-18","female",null,[],"No observations"]
+  ];
+
+  // Offer the same numbered profiles on the welcome page and while viewing a sample.
+  function sampleMenu(selected) {
+    const picker = byId("sample-picker");
+    examples.forEach(([name,,,,,scenario],index) => {
+      picker.add(new Option(name + " — " + scenario,String(index+1)));
+    });
+    if (selected) {
+      picker.value = selected;
+      byId("record").before(byId("sample-form"));
+      byId("sample-label").textContent = "Fictional patient · " + examples[selected-1][5];
+      byId("sign-out").textContent = "Exit demo";
+      byId("sample-open").textContent = "Switch patient";
+      byId("sample-help").textContent = "Demo only. Switching clears attachments. Exit demo clears sample entries.";
+    }
+  }
+
+  // Build local R4 Patient and Observation examples. No sandbox accounts, tokens or writes are needed.
+  function sampleClient(number) {
+    const n = Number(number);
+    const [name,birthDate,gender,height,weights,,test,label,unit,values] = examples[n-1];
+    const id = "demo-" + n;
+    const patient = {resourceType:"Patient",id,name:[{text:name}],birthDate,gender};
+    const records = [];
+    const dates = ["2024-03-04","2024-09-11","2025-03-14","2025-09-22"];
+
+    // Give each reading its LOINC identity, date and subject for the normal dashboard filters.
+    function add(code,title,day,value,units,category="vital-signs") {
+      const item = {resourceType:"Observation",id:id+"-"+records.length,status:"final",
+        subject:{reference:"Patient/"+id},effectiveDateTime:day,
+        category:[{coding:[{system:"http://terminology.hl7.org/CodeSystem/observation-category",code:category}]}],
+        code:{text:title,coding:[{system:"http://loinc.org",code,display:title}]}};
+      if (typeof value === "string") item.valueString = value;
+      if (Number.isFinite(value)) item.valueQuantity = {value,unit:units,system:"http://unitsofmeasure.org",code:units==="µmol/L"?"umol/L":units};
+      records.push(item);
+      return item;
+    }
+    const visits = dates.slice(dates.length-weights.length);
+    for (const [i,weight] of weights.entries()) {
+      const day = visits[i];
+      add(codes.weight,"Weight",day,weight,"kg");
+      if (i===weights.length-1) {
+        add(codes.height,"Height",day,height,"cm");
+        if (n%2===0) add(codes.bmi,"BMI",day,Number((weight/(height/100)**2).toFixed(1)),"kg/m2");
+      }
+      const high = 110+n+i, low = 68+n%12+i;
+      if (n===16) {
+        add(codes.systolic,"Systolic",day,high,"mm[Hg]");
+        add(codes.diastolic,"Diastolic",day,low,"mm[Hg]");
+      } else {
+        const panel = add(codes.pressure,"Blood pressure",day);
+        panel.component = [codes.systolic,codes.diastolic].map((code,j)=>({
+          code:measurementCode(code),valueQuantity:{value:j?low:high,unit:"mmHg",system:"http://unitsofmeasure.org",code:"mm[Hg]"}
+        }));
+      }
+      if (n===1 || n===7 || n===15) add(codes.hdl,"HDL",day,47+i*3,"mg/dL","laboratory");
+    }
+    if (test) values.forEach((value,i)=>add(test,label,dates[dates.length-values.length+i],value,unit,"laboratory"));
+    if (n===18) add(test,label,dates[2],119,unit,"laboratory");
+    if (n===3) add(codes.ldl,"LDL",dates[3],null,null,"laboratory").dataAbsentReason={text:"Not performed"};
+    return {
+      state:{serverUrl:"local:examples"},
+      patient:{id,read:async()=>patient},
+      // Match only this profile's measurements requested by the app's code and category searches.
+      async request(path) {
+        const query = new URLSearchParams(path.split("?")[1]);
+        if (query.get("patient")!==id) return [];
+        const requested = (query.get("code")||"").split(",");
+        return records.filter(item=>query.has("category") ?
+          item.category[0].coding[0].code===query.get("category") : requested.includes(item.code.coding[0].code));
+      }
+    };
+  }
+
   // Resume SMART sign-in and read Patient first so identity stays visible if the results request fails.
   async function start() {
     const params = new URLSearchParams(location.search);
     const status = byId("status");
     let client, patient;
     try {
-      client = await FHIR.oauth2.ready();
+      const selected = params.size===1 && /^(?:[1-9]|1[0-9]|20)$/.test(params.get("sample")) ? params.get("sample") : null;
+      sampleMenu(selected);
+      client = selected ? sampleClient(selected) : await FHIR.oauth2.ready();
       byId("sign-out").hidden = false;
       status.textContent = "Loading your details…";
       patient = await client.patient.read();
