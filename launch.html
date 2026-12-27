@@ -19,6 +19,16 @@
     #retry { color:white; background:#00665f; border-radius:.75rem; padding:.75rem 1rem; margin-right:1rem }
     [hidden] { display:none }
     @media(max-width:42rem) { p,h1 { max-width:none } section { margin:2rem auto; padding-bottom:9rem } .land {width:17rem} }
+    form { background:white; max-width:25rem; padding:1.4rem; border-radius:1.2rem; box-shadow:0 5px 18px #155c5412 }
+    label { font-weight:650; display:block }
+    select,input,button { font:inherit; border-radius:.65rem; padding:.75rem; width:100%; box-sizing:border-box }
+    select,input { background:white; border:1px solid #79988f; margin:.35rem 0; color:inherit }
+    button { border:0; background:#00665f; color:white; font-weight:650; cursor:pointer; margin-top:.9rem }
+    button:disabled { background:#dceae5; color:#425f56; cursor:default }
+    #original { background:none; color:#07584b; text-decoration:underline; padding:.5rem; margin-top:.4rem; font-weight:500 }
+    small { display:block; margin-bottom:.8rem; color:#48685f }
+    :focus-visible { outline:3px solid #3262ab; outline-offset:3px }
+    @media(max-width:42rem) { section { margin:1rem auto; padding:1rem 1rem 8rem } form { padding:1rem } }
   </style>
 </head>
 <body>
@@ -36,9 +46,19 @@
 <path d="M184 68q7-2 12 5 2-8 11-10m5-18q6 0 9 5 3-6 9-6" stroke="#24695f" stroke-width="2.5" fill="none"/></svg>
       <strong>SMART SANDBOX</strong>
       <div role="status">
-        <h1>Opening patient sign-in…</h1>
-        <p id="message">Choose a sample patient in the SMART sandbox. You’ll return here to explore their health record.</p>
+        <h1>Patient login</h1>
+        <p id="message">Choose a SMART sandbox patient to explore their record. No password is needed for this demo.</p>
       </div>
+      <form id="picker">
+        <label for="search">Find a sample patient</label>
+        <input id="search" type="search" placeholder="First or last name" autocomplete="off" disabled>
+        <small role="status" id="count">Loading sample patients…</small>
+        <label for="patient">Patient</label>
+        <select id="patient" required disabled><option value="">Choose a patient</option></select>
+        <button id="continue" disabled>Continue to SMART →</button>
+        <div id="notice" role="status"></div>
+        <button type="button" id="original">Use SMART’s original chooser</button>
+      </form>
       <a id="retry" href="./launch.html" hidden>Try again</a>
       <a href="./index.html">Back to home</a>
     </section>
@@ -46,10 +66,7 @@
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script>
     // Patient standalone against the SMART Health IT R4 sandbox.
-    // The sandbox reads the "/sim/..." segment and shows a patient login
-    // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
+    // The default simulation retains SMART’s original sign-in unless a demo patient is selected.
     var launchOptions = [
       3, "", "", "AUTO",
       0, 0, 0,
@@ -57,29 +74,107 @@
       0, 1, ""
     ];
 
-    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
-      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
-      + "/fhir";
+    const form = document.getElementById("picker");
+    const search = document.getElementById("search");
+    const options = document.getElementById("patient");
+    const count = document.getElementById("count");
+    const submit = document.getElementById("continue");
+    const patients = new Map();
 
-    // authorize() redirects the browser. Code after it does not run
-    // unless the sandbox cannot be reached.
-    // Keep navigation available if the client library or sandbox cannot start sign-in.
+    // Show the original SMART login when a user prefers it or the public demo list is unavailable.
     function signInError() {
       document.querySelector("h1").textContent = "We couldn’t start sign-in";
-      document.getElementById("message").textContent = "Check your connection and try again, or return home to explore a sample patient.";
+      document.getElementById("message").textContent = "Check your connection and try again.";
       document.getElementById("retry").hidden = false;
+      form.hidden = true;
     }
+
+    // Pass a single selected demo ID to SMART's simulated login. Keep the authorization screen enabled.
+    async function authorize(id) {
+      form.hidden = true;
+      document.querySelector("h1").textContent = "Opening SMART…";
+      document.getElementById("message").textContent = "Review access in the SMART sandbox to continue.";
+      if (id && patients.has(id)) {
+        launchOptions[1] = id;
+        launchOptions[4] = 1;
+      }
+      const sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
+        + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+        + "/fhir";
+      try {
+        await FHIR.oauth2.authorize({
+          clientId: "my_web_app",
+          scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
+          redirectUri: "index.html",
+          iss: sandboxIss
+        });
+      } catch { signInError(); }
+    }
+
+    // Filter locally by words in the display name. Typed search text stays in the browser.
+    function filterPatients() {
+      const words = search.value.trim().toLowerCase().split(/\s+/);
+      const selected = options.value;
+      const rows = [...patients].filter(([,name]) => words.every(word => name.toLowerCase().includes(word)));
+      rows.sort((a,b)=>a[1].localeCompare(b[1]));
+      options.replaceChildren(new Option("Choose a patient",""));
+      const names = new Set();
+      const duplicates = new Set();
+      for (const [,name] of rows) {
+        if (names.has(name)) duplicates.add(name);
+        names.add(name);
+      }
+      for (const [id,name] of rows) options.add(new Option(duplicates.has(name) ? name+" · "+id.slice(-6) : name,id));
+      options.value = rows.some(([id])=>id===selected) ? selected : rows.length===1 ? rows[0][0] : "";
+      submit.disabled = !options.value;
+      options.disabled = !rows.length;
+      count.textContent = rows.length ? rows.length + (rows.length===1 ? " match" : " matches") : "No matches. Try a shorter name.";
+    }
+
+    // Request only Patient names and IDs from SMART's public synthetic R4 dataset, following its pages.
+    async function loadPatients() {
+      const base = "https://launch.smarthealthit.org/v/r4/fhir";
+      let url = base + "/Patient?_elements=name&_count=1000";
+      const seen = new Set();
+      try {
+        while (url && !seen.has(url) && !form.hidden) {
+          seen.add(url);
+          const page = new URL(url,base+"/");
+          if (page.origin !== "https://launch.smarthealthit.org" ||
+              !["/v/r4/fhir","/v/r4/fhir/","/v/r4/fhir/Patient"].includes(page.pathname)) throw new Error();
+          const response = await fetch(page,{credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000)});
+          if (!response.ok) throw new Error();
+          const bundle = await response.json();
+          for (const entry of bundle.entry || []) {
+            const person = entry.resource;
+            if (person?.resourceType !== "Patient" || !person.id) continue;
+            const name = person.name?.find(n=>n.use==="official") || person.name?.[0];
+            const label = name?.text || [...(name?.given || []),name?.family].filter(Boolean).join(" ");
+            patients.set(person.id,label || "Sample " + person.id);
+          }
+          url = bundle.link?.find(link=>link.relation==="next")?.url;
+        }
+        if (!patients.size) throw new Error();
+      } catch {
+        document.getElementById("notice").textContent = patients.size ?
+          "Only part of the list loaded. Use SMART’s chooser for more names." :
+          "The sample list is unavailable. Use SMART’s chooser below.";
+      }
+      search.disabled = !patients.size;
+      filterPatients();
+      if (!patients.size) count.textContent = "";
+    }
+
+    search.oninput = filterPatients;
+    options.onchange = () => { submit.disabled = !patients.has(options.value); };
+    // Start authorization only for the selected demo profile.
+    form.onsubmit = function openPatient(event) {
+      event.preventDefault();
+      if (patients.has(options.value)) authorize(options.value);
+    };
+    document.getElementById("original").onclick = () => authorize("");
     if (!window.FHIR) signInError();
-    else FHIR.oauth2.authorize({
-      // Public client. The sandbox does not require a registered secret.
-      clientId: "my_web_app",
-      // launch/patient asks the sandbox to pick the patient during sign-in.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
-      // Must be this app's index.html. fhir-client turns the relative URL
-      // into the full GitHub Pages URL before sending it.
-      redirectUri: "index.html",
-      iss: sandboxIss
-    }).catch(signInError);
+    else loadPatients();
   </script>
 </body>
 </html>
