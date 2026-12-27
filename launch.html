@@ -29,6 +29,20 @@
     small { display:block; margin-bottom:.8rem; color:#48685f }
     :focus-visible { outline:3px solid #3262ab; outline-offset:3px }
     @media(max-width:42rem) { section { margin:1rem auto; padding:1rem 1rem 8rem } form { padding:1rem } }
+    #review { max-width:27rem; padding:clamp(1rem,3vw,1.6rem); border-radius:1.2rem; background:white; box-shadow:0 5px 18px #155c5412 }
+    #review p { max-width:none; margin:0; color:#415f58 }
+    #review ul { list-style:none; padding:0; margin:1rem 0 }
+    #review li { display:flex; gap:.8rem; padding:.85rem 0; border-top:1px solid #d9e6e0 }
+    #review svg { width:1.35rem; height:1.35rem; padding:.55rem; flex:none; border-radius:.8rem; background:#e5f5ee; color:#00665f }
+    #review small { font-size:.92rem; margin:0 }
+    #who { display:block; font-size:1.22rem; color:#173d39; overflow-wrap:anywhere }
+    #review .note { border-radius:.7rem; background:#f1f6f3; padding:.8rem; font-size:.92rem }
+    .actions { display:flex; gap:.8rem }
+    #deny { background:white; border:1px solid #347161; color:#14564a }
+    #deny:hover { background:#e5f5ee }
+    #approve:hover { background:#004f46 }
+    section:has(#review:not([hidden])) { margin:2rem auto; padding-block:2rem }
+    @media(max-width:42rem) { section:has(#review:not([hidden])) { padding-bottom:8rem; margin:1rem auto } }
   </style>
 </head>
 <body>
@@ -55,10 +69,25 @@
         <small role="status" id="count">Loading sample patients…</small>
         <label for="patient">Patient</label>
         <select id="patient" required disabled><option value="">Choose a patient</option></select>
-        <button id="continue" disabled>Continue to SMART →</button>
+        <button id="continue" disabled>Review access →</button>
         <div id="notice" role="status"></div>
         <button type="button" id="original">Use SMART’s original chooser</button>
       </form>
+      <div id="review" hidden aria-labelledby="who">
+        <small>Selected sample patient</small>
+        <b id="who"></b>
+        <ul>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg>
+            <div><b>Profile and personal details</b><small>Confirm the selected profile and read the patient’s name, birth date and gender.</small></div></li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+            <div><b>Lab results and measurements</b><small>Read observations including blood tests, height, weight and blood pressure.</small></div></li>
+        </ul>
+        <p class="note">Read-only access. Approval won’t change the sandbox record or create a sharing link.</p>
+        <div class="actions">
+          <button type="button" id="deny">Deny</button>
+          <button type="button" id="approve">Approve</button>
+        </div>
+      </div>
       <a id="retry" href="./launch.html" hidden>Try again</a>
       <a href="./index.html">Back to home</a>
     </section>
@@ -89,14 +118,16 @@
       form.hidden = true;
     }
 
-    // Pass a single selected demo ID to SMART's simulated login. Keep the authorization screen enabled.
+    // Use SMART's demo-only simulation options after explicit approval. The hosted fallback keeps both SMART screens.
     async function authorize(id) {
       form.hidden = true;
+      review.hidden = true;
       document.querySelector("h1").textContent = "Opening SMART…";
-      document.getElementById("message").textContent = "Review access in the SMART sandbox to continue.";
+      document.getElementById("message").textContent = id ? "Connecting to the selected sample record…" : "Review access in the SMART sandbox to continue.";
       if (id && patients.has(id)) {
         launchOptions[1] = id;
         launchOptions[4] = 1;
+        launchOptions[5] = 1;
       }
       const sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
         + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
@@ -167,10 +198,38 @@
 
     search.oninput = filterPatients;
     options.onchange = () => { submit.disabled = !patients.has(options.value); };
-    // Start authorization only for the selected demo profile.
-    form.onsubmit = function openPatient(event) {
+    const review = document.getElementById("review");
+    const heading = document.querySelector("h1");
+    const message = document.getElementById("message");
+    let pending = null;
+    // Show the selected sample name and explain the existing SMART scopes before any authorization request.
+    form.onsubmit = function reviewPatient(event) {
       event.preventDefault();
-      if (patients.has(options.value)) authorize(options.value);
+      if (!patients.has(options.value)) return;
+      pending = options.value;
+      document.getElementById("who").textContent = options.selectedOptions[0].textContent;
+      heading.textContent = "Review access";
+      message.textContent = "Allow FHIR Without Borders to read this sample record in the SMART sandbox?";
+      form.hidden = true;
+      review.hidden = false;
+      heading.tabIndex = -1;
+      heading.focus();
+    };
+    // Return to selection without sending the chosen patient ID to SMART.
+    document.getElementById("deny").onclick = function denyAccess() {
+      pending = null;
+      review.hidden = true;
+      form.hidden = false;
+      heading.textContent = "Patient login";
+      message.textContent = "Access denied. Choose another sample patient or return home.";
+      options.focus();
+    };
+    // Start the normal SMART OAuth flow once for the sample explicitly approved on this screen.
+    document.getElementById("approve").onclick = function approveAccess() {
+      if (review.hidden || !patients.has(pending)) return;
+      const selected = pending;
+      pending = null;
+      authorize(selected);
     };
     document.getElementById("original").onclick = () => authorize("");
     if (!window.FHIR) signInError();
