@@ -122,7 +122,7 @@
       #results dd { text-align:left; font-size:clamp(1.05rem,1.7vw,1.32rem); color:#153d37; letter-spacing:-.025em }
       #results small { letter-spacing:0; font-size:.86rem; margin-top:.2rem }
       #charts figure { background:white; border-radius:1rem; padding:1rem }
-      #timeline>.tools { max-width:30rem }
+      #timeline>.tools { max-width:none }
       #charts [role=status] { min-height:1.6rem }
       #importer, .secondary,.tools a:not(.menu a) { background:#e9f5ef }
       #journal>p:first-of-type,#documents>p:first-of-type,#meds>p:first-of-type { border-left:3px solid #d7ad5b; padding-left:1rem; margin-bottom:.8rem }
@@ -169,6 +169,23 @@
       h1 em { font-size:.88rem }
       #sign-out { margin-left:auto }
     }
+    #lab-find { display:block; margin-top:.25rem; width:100% }
+    #timeline>.tools label { min-width:0; flex-basis:13rem }
+    #coverage:not(:empty) { background:#fff2d6; padding:.8rem; border-radius:.7rem }
+    #lab-count { font-weight:600; margin-top:.75rem }
+    .guide summary,.reading summary { padding:.5rem 0; font-size:.94rem }
+    #signed-out { margin:4vh auto; padding-bottom:1.5rem }
+    #signed-out h2 { max-width:15ch }
+    #signed-out .land { bottom:10rem; width:46% }
+    #signed-out .sandbox { font-size:.94rem; margin:.8rem 0 }
+    .welcome { display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; margin-top:2rem }
+    .welcome article { background:#fffffff2; border-radius:1rem; padding:1.15rem }
+    #signed-out .welcome p { max-width:none; font-size:1rem; margin:.5rem 0 0 }
+    @media(max-width:49rem) {
+      #signed-out .land { display:none }
+      .welcome { grid-template-columns:1fr; margin-top:1.2rem }
+      #signed-out h2 { max-width:none }
+    }
   </style>
 </head>
 <body>
@@ -187,12 +204,18 @@
 <path d="M240 220Q394 176 440 130V220" fill="#155c54"/>
 <path d="M210 220Q289 190 242 178T287 139Q228 162 264 174T266 220" fill="#cfebdb"/>
 <g fill="#154f49"><defs><path id="tree" d="M0 0l-14 39h7l-11 22H18L7 39h7Z"/></defs><use href="#tree" x="389" y="89"/><use href="#tree" transform="translate(359 114) scale(.8)"/><use href="#tree" transform="translate(419 108) scale(.6)"/></g>
-<path d="M184 68q7-2 12 5 2-8 11-10m5-18q6 0 9 5 3-6 9-6" stroke="#24695f" stroke-width="2.5" fill="none"/></svg><h2>Your health, in one place</h2>
-    <p>See your latest results, follow changes over time and prepare for your next visit. Use a sandbox patient to explore.</p>
-    <nav><a href="./launch.html">Sign in</a><a href="./health.html">Health check</a></nav>
+<path d="M184 68q7-2 12 5 2-8 11-10m5-18q6 0 9 5 3-6 9-6" stroke="#24695f" stroke-width="2.5" fill="none"/></svg><h2>Welcome to your health record</h2>
+    <p>Look up a lab result, track changes and bring your questions to your next visit.</p>
+    <nav><a href="./launch.html">Sign in to explore →</a><a href="./health.html">Health check</a></nav>
+    <p class="sandbox">Demo access · Choose a sample patient at sign-in.</p>
+    <div class="welcome">
+      <article><strong>01 &nbsp; Explore your labs</strong><p>Search by test name or code and compare visits on a graph.</p></article>
+      <article><strong>02 &nbsp; Prepare for care</strong><p>Organize medicines and questions with a caregiver in this tab.</p></article>
+      <article><strong>03 &nbsp; Share a summary</strong><p>Create a QR code for selected sandbox measurements.</p></article>
+    </div>
   </section>
   <div id="record" hidden>    <div class="tools menu" role="navigation" aria-label="Record sections">
-      <a href="#profile"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v11h-6v-7H9v7H3Z"/></svg>Overview</a><a href="#timeline"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M6 15l5-6 4 3 6-8"/></svg>Lab trends</a>
+      <a href="#profile"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v11h-6v-7H9v7H3Z"/></svg>Overview</a><a href="#timeline"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M6 15l5-6 4 3 6-8"/></svg>Lab results</a>
       <a href="#meds"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l8-8a5.65 5.65 0 018 8l-8 8a5.65 5.65 0 01-8-8ZM8 8l8 8"/></svg>Medications</a><a href="#documents"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6q0-2 2-2h6l3 3h7q2 0 2 2v10H2ZM3 10h18"/></svg>Medical records</a><a href="#journal"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18H5ZM9 8h6M9 12h6M9 16h3"/></svg>Care notes</a><a id="share-jump" href="#sharing" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11H3v10h18V11h-2M12 15V3M7 8l5-5 5 5"/></svg>Share record</a>
     </div>
 <div class="content">
@@ -223,14 +246,17 @@
       </dl>
     </section>
     <section id="timeline">
-      <h2>Lab trends over time</h2>
-      <p>Follow your readings from oldest to newest. Each dot represents a dated result. Hollow dots mark patient entries. Dashed lines indicate multiple readings on one date.</p>
+      <h2>Lab results &amp; trends</h2>
+      <p>Find a test by name or code. Choose a test to follow it over time.</p>
+      <p role="status" id="coverage"></p>
       <div class="tools">
-        <label>Test<select id="test"><option value="">HDL and LDL</option><option>HDL</option><option>LDL</option></select></label>
+        <label>Search labs<input type="search" id="lab-find" placeholder="Glucose, CBC or a code"></label>
+        <label>Test<select id="test"><option value="">All tests</option></select></label>
+        <button class="secondary" id="reset-labs">Clear</button>
         <button class="secondary" id="print">Print results</button>
       </div>
       <details id="importer" hidden>
-        <summary>Add results from a lab PDF</summary>
+        <summary>Add HDL or LDL from a PDF</summary>
         <p>Use a sample report only. This browser reads up to 20 pages (10 MB). The PDF stays on this device.</p>
         <p>Confirmed results appear in this tab and printed timelines until you sign out or close the tab. They won’t change your provider’s record, recent results or QR link.</p>
         <label>Choose a PDF<input id="pdf" type="file" accept=".pdf,application/pdf"></label>
@@ -260,8 +286,10 @@
       </template>
       <p id="import-status" role="status"></p>
       <p id="lab-status" role="status">Loading lab history…</p>
+      <p id="lab-count" role="status"></p>
+      <details class="guide"><summary>How to read the graphs</summary>Read left to right, oldest to newest. Hollow dots are patient entries. Dashed lines indicate multiple readings on the same date. Select a point for details.</details>
       <div id="charts"></div>
-      <details id="readings"><summary>View results by date</summary><ol id="labs"></ol></details>
+      <details id="readings"><summary>All matching results by date</summary><ol id="labs"></ol></details>
     </section>
     <section id="meds">
       <h2>Medications</h2>
@@ -331,7 +359,7 @@
     <section id="sharing" hidden>
       <h2>Share with your provider</h2>
       <p><strong>SMART Health Links make health information easier to share.</strong>
-        Use a link or QR code to share your personal details and recent results with a clinician in a new care setting.</p>
+        Your link includes personal details and available recent height, blood pressure, HDL and LDL measurements. Other lab tests stay out of the link.</p>
       <p><strong>Sandbox patients only.</strong> Creating a link uploads an encrypted copy to the public Vaxx.link demo server.
         Anyone with the link or QR code can read it through the third-party viewer, even after you sign out.</p>
       <label id="history-choice" hidden><input id="history" type="checkbox"> Include earlier HDL and LDL readings</label>
@@ -394,9 +422,98 @@
     }
   }
 
+  // Read a FHIR CodeableConcept without guessing the meaning of an unfamiliar local code.
+  function concept(field) {
+    const terms = field?.coding || [];
+    return field?.text || terms.find(term => term.display)?.display || terms[0]?.code || "";
+  }
+
+  // Show the source vocabulary next to each code, including Canadian and local coding systems.
+  function codeList(field) {
+    const names = { "http://loinc.org":"LOINC", "http://snomed.info/sct":"SNOMED CT" };
+    return (field?.coding || []).map(term =>
+      [names[term.system] || term.system || "Code", term.code, term.display].filter(Boolean).join(" ")
+    ).join(" · ");
+  }
+
+  // Give the two dashboard tests short names and use the supplied test name for other results.
+  function labName(item) {
+    const code = loinc(item);
+    if (code === codes.hdl) return "HDL";
+    if (code === codes.ldl) return "LDL";
+    return concept(item.code) || "Unnamed test";
+  }
+
+  // Use system and code for comparisons. Similar names alone cannot identify equivalent tests.
+  function labKey(item) {
+    const terms = item.code?.coding || [];
+    const coded = terms.find(c => c.system === "http://loinc.org" && c.code) ||
+      terms.find(c => c.system === "http://snomed.info/sct" && c.code) ||
+      terms.find(c => c.system && c.code);
+    if (coded) return JSON.stringify([coded.system,coded.code]);
+    return loinc(item) ? JSON.stringify(["http://loinc.org",loinc(item)]) : "";
+  }
+
+  // Display the original number, unit and any less-than or greater-than sign.
+  function measure(q) {
+    if (!Number.isFinite(q?.value)) return "";
+    return ((q.comparator || "") + q.value + " " + (q.unit || q.code || "")).trim();
+  }
+
+  // Read R4 value fields, including qualitative results, ranges and ratios.
+  function resultText(item) {
+    if (item.valueQuantity) return measure(item.valueQuantity) || missing;
+    if (item.valueCodeableConcept) return concept(item.valueCodeableConcept) || missing;
+    if (item.valueBoolean != null) return item.valueBoolean ? "Yes" : "No";
+    if (item.valueRange) return bounds(item.valueRange);
+    if (item.valueRatio) return [measure(item.valueRatio.numerator),measure(item.valueRatio.denominator)].join(" / ");
+    if (item.valuePeriod) return [item.valuePeriod.start,item.valuePeriod.end].filter(Boolean).join(" – ");
+    if (item.valueSampledData) return "Sampled data available in the source record";
+    return String(item.valueString ?? item.valueInteger ?? item.valueDateTime ?? item.valueTime ??
+      (concept(item.dataAbsentReason) || (item.hasMember?.length ? "Panel with linked results" : missing)));
+  }
+
+  // Use the laboratory's reference text or reported boundaries without calculating a new range.
+  function bounds(range) {
+    const low = measure(range.low), high = measure(range.high);
+    return range.text || (low && high ? low + " – " + high : low ? "At least " + low : high ? "Up to " + high : missing);
+  }
+
+  // Add the reported status, interpretation and coding details to the patient's dated result.
+  function describeLab(line, item) {
+    if (item.panelName) line.append(element("small","Panel: " + item.panelName));
+    for (const range of item.referenceRange || []) line.append(element("p","Reference range: " + bounds(range)));
+    const flags = (item.interpretation || []).map(concept).filter(Boolean);
+    if (flags.length) line.append(element("p","Lab interpretation: " + flags.join(", ")));
+    if (item.status) line.append(element("small","Status: " + item.status));
+    const terms = [codeList(item.code),codeList(item.valueCodeableConcept)].filter(Boolean);
+    if (terms.length) {
+      const details = document.createElement("details");
+      details.append(element("summary","Test codes"),element("small",terms.join(" · ")));
+      line.append(details);
+    }
+  }
+
+  // Read laboratory panels and their components with the parent's date, order and patient context.
+  function panelRows(item) {
+    const rows = [];
+    if (!item.component?.length || Object.keys(item).some(key => key.startsWith("value")) || item.dataAbsentReason) rows.push(item);
+    for (const component of item.component || []) {
+      rows.push({ ...component, panelName:concept(item.code), status:item.status, basedOn:item.basedOn,
+        contained:item.contained, effectiveDateTime:dateOf(item), specimen:item.specimen, method:item.method });
+    }
+    return rows;
+  }
+
+  // Compare exact readings only when the test, specimen type, method and units agree.
+  function seriesKey(item) {
+    return JSON.stringify([labKey(item), item.specimen?.display, concept(item.method),
+      item.valueQuantity?.system, item.valueQuantity?.code, quantity(item)?.unit]);
+  }
+
   // Read the measurement time first, falling back to the report time for sorting and display.
   function dateOf(item) {
-    return item?.effectiveDateTime || item?.issued || "";
+    return item?.effectiveDateTime || item?.effectiveInstant || item?.effectivePeriod?.start || item?.effectivePeriod?.end || item?.issued || "";
   }
 
   // Read valueQuantity, keeping zero, any comparison sign and the recorded unit together.
@@ -503,7 +620,7 @@
     // Compare test, calendar date, number and unit to avoid re-importing the same reading.
     function fingerprint(item) {
       const q = quantity(item);
-      return JSON.stringify([loinc(item),dateOf(item).split("T")[0],q?.number,q?.unit.toLowerCase()]);
+      return JSON.stringify([labKey(item),dateOf(item).split("T")[0],q?.number,q?.unit]);
     }
     // Display the combined history and allow removal of self-reported readings only.
     function refresh() {
@@ -595,7 +712,7 @@
     if (previous.length !== 1) return "Multiple results on the previous date. Compare manually.";
     const prior = previous[0], a = item.valueQuantity, b = prior.valueQuantity;
     const unit = quantity(item)?.unit;
-    if (!unit || unit.toLowerCase() !== quantity(prior)?.unit.toLowerCase() ||
+    if (!unit || unit !== quantity(prior)?.unit ||
         a.comparator || b.comparator) return "No direct comparison. Check values and units.";
     const delta = Number((a.value - b.value).toPrecision(12));
     const direction = delta === 0 ? "Unchanged" :
@@ -609,7 +726,8 @@
     const charts = byId("charts");
     chartSize.disconnect();
     charts.replaceChildren();
-    for (const [name, points] of series) {
+    for (const points of series.values()) {
+      const name = labName(points[0].item) + " · " + quantity(points[0].item).unit;
       const card = document.createElement("figure");
       card.style.setProperty("--ink", name.startsWith("HDL") ? "#006d66" : "#414da4");
       const last = points.at(-1);
@@ -662,12 +780,12 @@
           const y = 180-i*38;
           const tick = Number((bottom+(top-bottom)*i/4).toPrecision(4));
           shape("path",{d:"M49 "+y+" H"+(width-21),stroke:"#cedde5"});
-          shape("text",{x:43,y:y+4,"text-anchor":"end","font-size":12,fill:ink},tick);
+          shape("text",{x:39,y:y+4,"text-anchor":"end","font-size":12,fill:ink},tick);
         }
         let previous;
         for (const day of dates.values()) {
           for (const p of day) {
-            p.x = span ? 55+(width-88)*(Date.parse(p.date)-first)/span : width/2;
+            p.x = span ? 61+(width-96)*(Date.parse(p.date)-first)/span : width/2;
             p.y = 180-152*(p.value-bottom)/(top-bottom);
           }
           // Branch at repeated dates without implying a sequence within the same day.
@@ -711,15 +829,30 @@
     for (const entry of entries) if (entry.target.isConnected) entry.target.plot();
   });
 
-  // Sort matching HDL and LDL observations by measurement or issue date and show the selected history.
+  // Sort laboratory observations by measurement or issue date and show the selected history.
   function timeline(labs, local, remove) {
     labs.sort((a,b) => (dateOf(a).split("T")[0] || "z").localeCompare(dateOf(b).split("T")[0] || "z"));
+    const select = byId("test"), search = byId("lab-find");
+    const previousSelection = select.value;
+    const tests = new Map();
+    for (const item of labs) {
+      const id = labKey(item) || "text:" + labName(item);
+      tests.set(id, labName(item));
+    }
+    const counts = new Map();
+    for (const name of tests.values()) counts.set(name,(counts.get(name) || 0)+1);
+    select.replaceChildren(new Option("All tests",""));
+    for (const [id,name] of [...tests].sort((a,b)=>a[1].localeCompare(b[1]))) {
+      const same = counts.get(name) > 1;
+      select.add(new Option(same && id.startsWith("[") ? name + " · " + JSON.parse(id)[1] : name,id));
+    }
+    if (tests.has(previousSelection)) select.value = previousSelection;
     // Group readings by test and calendar day so same-day measurements never imply a trend.
     const changes = new Map();
     const days = new Map();
     for (const item of labs) {
-      const date = dateOf(item).split("T")[0], code = loinc(item);
-      if (date.length !== 10 || !quantity(item)) continue;
+      const date = dateOf(item).split("T")[0], code = seriesKey(item);
+      if (!labKey(item) || date.length !== 10 || !quantity(item)) continue;
       let group = days.get(code);
       if (group?.date !== date) {
         group = { date, earlier:group?.items, items:[] };
@@ -734,8 +867,10 @@
       list.replaceChildren();
       const visits = new Map(), series = new Map();
       for (const item of labs) {
-        const label = loinc(item) === codes.hdl ? "HDL" : "LDL";
-        if (byId("test").value && label !== byId("test").value) continue;
+        const label = labName(item);
+        if (select.value && select.value !== (labKey(item) || "text:" + label)) continue;
+        const keywords = [label,concept(item.code),codeList(item.code),item.panelName,codeList(item.valueCodeableConcept),resultText(item)].join(" ");
+        if (!keywords.toLowerCase().includes(search.value.trim().toLowerCase())) continue;
         const value = quantity(item);
         const date = dateOf(item).split("T")[0] || "Date unavailable";
         if (!visits.has(date)) {
@@ -746,8 +881,8 @@
           visits.set(date,readings);
           list.append(visit);
         }
-        if (date.length === 10 && Number.isFinite(Date.parse(date)) && value?.unit && !item.valueQuantity.comparator) {
-          const name = label + " · " + value.unit;
+        if (labKey(item) && date.length === 10 && Number.isFinite(Date.parse(date)) && value?.unit && !item.valueQuantity.comparator) {
+          const name = seriesKey(item);
           if (!series.has(name)) series.set(name,[]);
           series.get(name).push({ item,date,value:item.valueQuantity.value });
         }
@@ -756,8 +891,9 @@
         line.style.setProperty("--ink",label==="HDL" ? "#006d66" : "#414da4");
         const personal = local.includes(item);
         line.append(
-          element("strong", label + " · " + (value ? value.number + " " + value.unit : missing)),
+          element("strong", label + " · " + resultText(item)),
           element("p", "Ordered by: " + (personal ? item.doctor || missing : orderedBy(item))));
+        describeLab(line,item);
         if (changes.has(item)) line.append(element("p", changes.get(item)));
         if (personal) {
           const button = element("button", "Remove result");
@@ -766,13 +902,23 @@
         }
         visits.get(date).append(line);
       }
-      drawCharts(series,local,changes);
+      // Limit the overview to two charts. Selecting a test displays its available unit groups.
+      const shown = select.value ? series : new Map([...series].sort((a,b)=>b[1].length-a[1].length).slice(0,2));
+      drawCharts(shown,local,changes);
+      byId("lab-count").textContent = list.childElementCount ?
+        list.querySelectorAll("article").length + " results" + (series.size > shown.size ? " · Choose a test to see its graph." : "") : "";
       byId("readings").hidden = !list.childElementCount;
-      byId("readings").open = !series.size;
-      if (!series.size && list.childElementCount) byId("charts").append(element("p","A graph needs dated numbers with units."));
-      byId("lab-status").textContent = list.childElementCount ? "" : "No matching cholesterol results.";
+      byId("readings").open = !series.size || !!select.value || !!search.value || list.querySelectorAll("article").length <= 12;
+      if (!series.size && list.childElementCount) byId("charts").append(element("p","See results below. Graphs require a test code, date, exact value and unit."));
+      byId("lab-status").textContent = list.childElementCount ? "" : "No matching laboratory results.";
     }
-    byId("test").onchange = renderLabs;
+    select.onchange = renderLabs;
+    search.oninput = renderLabs;
+    // Return to the complete lab history after filtering.
+    byId("reset-labs").onclick = function clearLabSearch() {
+      select.value = search.value = "";
+      renderLabs();
+    };
     // Include dated details when printing even if the graph is the only view open.
     byId("print").onclick = function printLabs() {
       byId("readings").open = true;
@@ -1029,15 +1175,32 @@
     const id = client.patient.id;
     if (!id) throw new Error("Missing patient context");
     const query = new URLSearchParams({ patient:id, code:Object.values(codes).join(",") });
-    const items = await client.request("Observation?" + query, { flat:true, pageLimit:0 });
+    const labQuery = new URLSearchParams({patient:id,category:"laboratory"});
+    const [summary, history] = await Promise.allSettled([
+      client.request("Observation?" + query, {flat:true,pageLimit:0}),
+      client.request("Observation?" + labQuery, {flat:true,pageLimit:0})
+    ]);
+    if (summary.status === "rejected" && history.status === "rejected") throw new Error("Search failed");
+    byId("coverage").textContent = history.status === "rejected" ?
+      "Lab history is incomplete. Only the dashboard tests were available." :
+      summary.status === "rejected" ? "Some recent measurements could not be loaded." : "";
+    const items = [...(summary.value || []),...(history.value || [])];
+    const fromLabs = new Set(history.value || []);
+    const processed = new Set();
     const latest = new Map(), labs = [];
     for (const item of items) {
       if (item.resourceType !== "Observation" || ["cancelled","entered-in-error"].includes(item.status)) continue;
       const ref = item.subject?.reference;
       if (ref && ref !== "Patient/" + id && ref !== client.state.serverUrl.replace(/\/$/, "") + "/Patient/" + id) continue;
       const code = loinc(item);
+      if (!ref) continue;
+      const tagged = item.category?.some(group => group.coding?.some(term => term.code === "laboratory"));
+      const lab = tagged || (fromLabs.has(item) && !item.category?.length && !code);
+      if (!code && !lab) continue;
+      if (item.id && processed.has(item.id)) continue;
+      if (item.id) processed.add(item.id);
+      if (lab || code === codes.hdl || code === codes.ldl) labs.push(...panelRows(item));
       if (!code) continue;
-      if (code === codes.hdl || code === codes.ldl) labs.push(item);
       const previous = latest.get(code);
       const time = Date.parse(dateOf(item));
       const priorTime = Date.parse(dateOf(previous));
@@ -1049,7 +1212,8 @@
     const unique = [];
     for (const lab of labs) {
       const day = dateOf(lab).split("T")[0];
-      const key = JSON.stringify([day, loinc(lab), quantity(lab), orderedBy(lab)]);
+      const key = JSON.stringify([day, seriesKey(lab), labName(lab), resultText(lab), orderedBy(lab),
+        lab.status, lab.panelName, lab.specimen, lab.referenceRange, lab.interpretation, lab.valueCodeableConcept]);
       if (day.length === 10 && seen.has(key)) {
         if (latest.get(loinc(lab)) === lab) latest.set(loinc(lab), seen.get(key));
         continue;
@@ -1058,7 +1222,7 @@
       unique.push(lab);
     }
 
-    byId("message").textContent = latest.size ? "" : "This sandbox patient has no matching observations.";
+    byId("message").textContent = latest.size ? "" : unique.length ? "See your laboratory results below." : "This sandbox patient has no matching observations.";
     if (!latest.size) return { latest, labs:unique };
     for (const key of ["height","hdl","ldl"]) {
       const item = latest.get(codes[key]);
@@ -1225,7 +1389,7 @@
       const { latest, labs } = await results(client);
       importsFor(client, labs);
       if (client.state.serverUrl.startsWith("https://launch.smarthealthit.org/")) {
-        setupSharing(patient, latest, labs);
+        setupSharing(patient, latest, labs.filter(item => !item.panelName && [codes.hdl,codes.ldl].includes(loinc(item))));
       }
     } catch {
       importsFor(client, []);
